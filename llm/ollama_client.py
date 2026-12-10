@@ -26,12 +26,28 @@ _OOM_MARKERS = ("out of memory", "cuda error", "insufficient memory", "requires 
 
 
 @dataclass
+class ToolCall:
+    """LLM이 요청한 Tool 호출 (실행 전, 검증 전 원본)."""
+
+    name: str
+    arguments: Any  # 보통 dict. 모델이 문자열 JSON 등을 보낼 수 있어 검증 단계에서 처리
+
+
+@dataclass
 class ChatMessage:
     role: Role
     content: str
+    tool_calls: list[ToolCall] | None = None  # role=assistant 일 때 LLM이 요청한 호출
+    tool_name: str | None = None              # role=tool 일 때 어떤 Tool의 결과인지
 
-    def to_dict(self) -> dict[str, str]:
-        return {"role": self.role, "content": self.content}
+    def to_dict(self) -> dict[str, Any]:
+        d: dict[str, Any] = {"role": self.role, "content": self.content}
+        if self.tool_calls:
+            d["tool_calls"] = [{"function": {"name": c.name, "arguments": c.arguments}}
+                               for c in self.tool_calls]
+        if self.tool_name:
+            d["tool_name"] = self.tool_name
+        return d
 
 
 @dataclass
@@ -62,6 +78,7 @@ class ChatResult:
     stats: ChatStats | None = None
     cancelled: bool = False
     thinking: str = ""
+    tool_calls: list[ToolCall] = field(default_factory=list)
 
 
 @dataclass
@@ -93,6 +110,20 @@ def split_leaked_thinking(text: str) -> tuple[str, str]:
         return text, ""
     thought, _, answer = text.rpartition(THINK_END)
     return answer.lstrip(), thought.replace("<think>", "").strip()
+
+
+def _tool_calls(message: Any) -> list[ToolCall]:
+    out = []
+    for c in getattr(message, "tool_calls", None) or []:
+        fn = getattr(c, "function", None)
+        if fn is None and isinstance(c, dict):
+            fn = c.get("function")
+        name = getattr(fn, "name", None) if not isinstance(fn, dict) else fn.get("name")
+        args = getattr(fn, "arguments", None) if not isinstance(fn, dict) else fn.get("arguments")
+        if hasattr(args, "items"):
+            args = dict(args)
+        out.append(ToolCall(name=str(name or ""), arguments=args if args is not None else {}))
+    return out
 
 
 def _ns_to_ms(value: int | None) -> float:
@@ -134,20 +165,24 @@ class OllamaClient:
     def chat(self, messages: list[ChatMessage], *, on_token: Callable[[str], None] | None = None,
              on_thinking: Callable[[str], None] | None = None,
              cancel: threading.Event | None = None, options: dict[str, Any] | None = None,
-             think: bool | None = None, keep_alive: str | float | None = None) -> ChatResult:
+             think: bool | None = None, keep_alive: str | float | None = None,
+             tools: list[dict[str, Any]] | None = None) -> ChatResult:
         """메시지를 보내고 응답을 받는다. on_token이 있으면 스트리밍한다.
+
+        tools(JSON Schema 목록)를 주면 LLM이 고른 호출이 ChatResult.tool_calls에 담긴다 (실행은 하지 않음).
 
         on_thinking은 스트리밍 중 생각(thinking) 조각마다 호출된다 (표시용, 기록되지 않음).
 
         서버 5xx 오류는 아직 받은 토큰이 없을 때만 1회 재시도한다.
         """
         try:
-            return self._chat_once(messages, on_token, on_thinking, cancel, options, think, keep_alive)
+            return self._chat_once(messages, on_token, on_thinking, cancel, options, think, keep_alive,
+                                   tools)
         except LLMResponseError as e:
             if getattr(e, "status_code", 0) >= 500 and not getattr(e, "partial", False):
                 log.warning("Ollama 5xx, 1회 재시도: %s", e)
                 return self._chat_once(messages, on_token, on_thinking, cancel, options, think,
-                                       keep_alive)
+                                       keep_alive, tools)
             raise
 
     def health(self) -> HealthStatus:
@@ -213,7 +248,7 @@ class OllamaClient:
     # ------------------------------------------------------------------ internal
 
     def _chat_once(self, messages, on_token, on_thinking, cancel, options, think,
-                   keep_alive) -> ChatResult:
+                   keep_alive, tools=None) -> ChatResult:
         opts = {"num_ctx": self.num_ctx, "temperature": self.temperature, **(options or {})}
         kwargs = dict(
             model=self.model,
@@ -222,6 +257,8 @@ class OllamaClient:
             options=opts,
             keep_alive=self.keep_alive if keep_alive is None else keep_alive,
         )
+        if tools:
+            kwargs["tools"] = tools
         started = time.perf_counter()
         if on_token is None:
             try:
@@ -231,13 +268,15 @@ class OllamaClient:
             stats = self._stats(resp, started, first_token_at=None)
             text, leaked = split_leaked_thinking(resp.message.content or "")
             thinking = (getattr(resp.message, "thinking", None) or "") + leaked
-            return ChatResult(text=text, stats=stats, thinking=thinking)
+            return ChatResult(text=text, stats=stats, thinking=thinking,
+                              tool_calls=_tool_calls(resp.message))
         return self._stream(kwargs, on_token, on_thinking, cancel, started)
 
     def _stream(self, kwargs, on_token, on_thinking, cancel, started) -> ChatResult:
         parts: list[str] = []
         thinking: list[str] = []
         first_token_at: float | None = None
+        calls: list[ToolCall] = []
         last = None
         stream: Iterator[Any] | None = None
         try:
@@ -248,6 +287,7 @@ class OllamaClient:
                     return ChatResult(text="".join(parts), stats=None, cancelled=True,
                                       thinking="".join(thinking))
                 last = chunk
+                calls += _tool_calls(chunk.message)
                 if getattr(chunk.message, "thinking", None):
                     thinking.append(chunk.message.thinking)
                     if on_thinking is not None:
@@ -271,7 +311,7 @@ class OllamaClient:
         text, leaked = split_leaked_thinking("".join(parts))
         if leaked:
             log.warning("본문에 생각 과정이 섞여 나와 기록에서 제거했습니다 (%d자)", len(leaked))
-        return ChatResult(text=text, stats=stats, thinking="".join(thinking) + leaked)
+        return ChatResult(text=text, stats=stats, thinking="".join(thinking) + leaked, tool_calls=calls)
 
     @staticmethod
     def _stats(resp: Any, started: float, first_token_at: float | None) -> ChatStats:

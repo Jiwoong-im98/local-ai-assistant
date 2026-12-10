@@ -34,6 +34,10 @@ class Config:
     tts_for_text: bool = False           # 텍스트 입력의 응답도 소리로 읽기
     mic_device: str = ""                 # 비우면 Windows 기본 입력 장치
     max_record_s: float = 30.0
+    # Agent / Tool (Phase 4)
+    tools_enabled: bool = True
+    approval_timeout_s: float = 60.0     # 승인 요청에 답이 없으면 자동 거부
+    agent_max_rounds: int = 4
 
 
 def parse_env_file(path: Path) -> dict[str, str]:

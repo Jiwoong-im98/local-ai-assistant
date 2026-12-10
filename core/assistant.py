@@ -6,32 +6,50 @@ from __future__ import annotations
 
 import logging
 import threading
-from typing import Callable
+from typing import TYPE_CHECKING, Callable
 
 from database.repositories import ConversationRepository, ConversationSummary, InputMode, StoredMessage
 from llm.errors import AssistantError
 from llm.ollama_client import ChatResult, OllamaClient
-from llm.prompt_manager import DEFAULT_SYSTEM_PROMPT, build_messages
+from llm.prompt_manager import DEFAULT_SYSTEM_PROMPT, TOOL_RULES, build_messages
 from memory.conversation import ConversationManager, estimate_tokens
+
+if TYPE_CHECKING:
+    from agent.agent import Agent
+    from agent.schemas import ToolOutcome
 
 log = logging.getLogger(__name__)
 
 
 class Assistant:
     def __init__(self, client: OllamaClient, repo: ConversationRepository, *, max_turns: int,
-                 num_ctx: int, system_prompt: str = DEFAULT_SYSTEM_PROMPT) -> None:
+                 num_ctx: int, system_prompt: str = DEFAULT_SYSTEM_PROMPT, agent: "Agent | None" = None) -> None:
         self.client = client
         self.repo = repo
-        self.system_prompt = system_prompt
+        self.base_system_prompt = system_prompt
+        self.agent = agent
         self.conversation = ConversationManager(repo, max_turns=max_turns, num_ctx=num_ctx)
+        self.last_tool_outcomes: list[ToolOutcome] = []
         self._busy = threading.Lock()
+
+    @property
+    def tools_enabled(self) -> bool:
+        return self.agent is not None and len(self.agent.registry) > 0
+
+    @property
+    def system_prompt(self) -> str:
+        return self.base_system_prompt + (TOOL_RULES if self.tools_enabled else "")
 
     # ------------------------------------------------------------------ 대화
 
     def send_text(self, text: str, *, on_token: Callable[[str], None] | None = None,
                   on_thinking: Callable[[str], None] | None = None,
-                  cancel: threading.Event | None = None, input_mode: InputMode = "text") -> ChatResult:
+                  cancel: threading.Event | None = None, input_mode: InputMode = "text",
+                  on_tool: "Callable[[ToolOutcome], None] | None" = None) -> ChatResult:
         """사용자 입력을 기록하고 응답을 생성·기록한다.
+
+        - Agent가 있으면 Tool 호출 루프를 거친다. 호출 결과는 last_tool_outcomes와 on_tool로 알린다.
+          (Tool 호출 상세는 task_history에 남고, messages에는 사용자 입력과 최종 답만 저장한다.)
 
         - 취소: 부분 응답을 status='cancelled'로 저장하고 cancelled=True 결과를 돌려준다.
         - LLM 오류: 사용자 안내 문구를 status='error'로 저장하고 예외를 다시 올린다.
@@ -39,6 +57,7 @@ class Assistant:
         """
         if not self._busy.acquire(blocking=False):
             raise RuntimeError("이전 요청을 처리하는 중입니다")
+        self.last_tool_outcomes = []
         try:
             reserve = estimate_tokens(self.system_prompt) + estimate_tokens(text)
             history = self.conversation.context_messages(reserve_tokens=reserve)
@@ -47,8 +66,13 @@ class Assistant:
             model = self.client.model
             self.conversation.record_user(text, input_mode, model=model)
             try:
-                result = self.client.chat(messages, on_token=on_token, on_thinking=on_thinking,
-                                          cancel=cancel)
+                if self.tools_enabled:
+                    run = self.agent.run(messages, on_token=on_token, on_thinking=on_thinking,  # type: ignore[union-attr]
+                                         cancel=cancel, on_tool=self._collect(on_tool))
+                    result = run.result
+                else:
+                    result = self.client.chat(messages, on_token=on_token, on_thinking=on_thinking,
+                                              cancel=cancel)
             except AssistantError as e:
                 self.conversation.record_assistant(e.user_message, "error", model=model)
                 raise
@@ -60,6 +84,13 @@ class Assistant:
             return result
         finally:
             self._busy.release()
+
+    def _collect(self, on_tool):
+        def cb(out) -> None:
+            self.last_tool_outcomes.append(out)
+            if on_tool is not None:
+                on_tool(out)
+        return cb
 
     # ------------------------------------------------------------------ 대화 목록
 

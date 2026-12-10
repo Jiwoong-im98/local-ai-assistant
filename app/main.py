@@ -17,6 +17,8 @@ from llm.ollama_client import ChatMessage, ChatResult, ChatStats, OllamaClient
 from voice.audio import AudioClip
 
 if TYPE_CHECKING:
+    from agent.schemas import ToolOutcome
+    from security.permission_manager import ApprovalRequest
     from voice.voice_manager import VoiceManager, VoiceTurn
 
 log = logging.getLogger("app")
@@ -36,6 +38,8 @@ HELP = """명령:
   /say <문장>     문장을 소리로 읽기 (TTS 확인)
   /tts on|off     텍스트 응답도 소리로 읽기
   /voice          마이크·음성 엔진 상태
+  /tools          사용할 수 있는 도구 목록
+  /history        최근 도구 실행 이력
   /exit           종료
 생성·말하기 중 Ctrl+C 를 누르면 멈춥니다."""
 
@@ -72,6 +76,15 @@ def format_voice_timings(tm: dict[str, float]) -> str:
     labels = [("stt_ms", "인식"), ("llm_first_token_ms", "첫 토큰"), ("first_audio_ms", "첫 소리"),
               ("total_ms", "전체")]
     return " · ".join(f"{name} {tm[k] / 1000:.2f}s" for k, name in labels if k in tm)
+
+
+_OUTCOME_ICON = {"success": "✓", "unverified": "≈", "failed": "✗", "error": "✗", "timeout": "⏱",
+                 "unknown_tool": "⛔", "invalid_args": "⛔", "denied": "🚫", "cancelled": "–"}
+
+
+def format_tool_outcome(o: "ToolOutcome") -> str:
+    """Tool 결과 한 줄. LLM 답과 별개로 실제 처리 결과를 그대로 보여 준다 (FR-24)."""
+    return f"  {_OUTCOME_ICON.get(o.outcome.value, '?')} [{o.tool_name}] {o.message}"
 
 
 def format_message(m: StoredMessage) -> str:
@@ -169,10 +182,15 @@ class ConsoleChat:
         if err is not None:
             self._report_error(err)
             return
+        self._print_tool_outcomes()
         if not isinstance(result, ChatResult) or result.cancelled:
             print("(응답을 중단했어요. 이 턴은 '중단됨'으로 저장되고 문맥에는 넣지 않습니다.)")
             return
         self.last_stats = result.stats
+
+    def _print_tool_outcomes(self) -> None:
+        for o in self.assistant.last_tool_outcomes:
+            print(format_tool_outcome(o))
 
     # ------------------------------------------------------------------ 음성
 
@@ -202,6 +220,7 @@ class ConsoleChat:
         threading.Thread(target=work, name="voice-preload", daemon=True).start()
 
     def _after_turn(self, turn: "VoiceTurn | None", err: BaseException | None) -> None:
+        self._print_tool_outcomes()
         if err is not None:
             self._report_error(err)
             return
@@ -326,6 +345,25 @@ class ConsoleChat:
             print("\n".join(self.client.list_models()) or "(없음)")
         elif cmd == "stats":
             print(format_stats(self.last_stats))
+        elif cmd == "tools":
+            agent = self.assistant.agent
+            if agent is None:
+                print("도구 기능이 꺼져 있어요 (TOOLS_ENABLED).")
+            else:
+                for spec in agent.registry.specs():
+                    print(f"  {spec.name:<20} 위험도 {spec.risk.label:<3} {spec.description}")
+        elif cmd == "history":
+            agent = self.assistant.agent
+            if agent is None or agent.router.history is None:
+                print("도구 실행 이력이 없어요.")
+            else:
+                rows = agent.router.history.recent(15)
+                if not rows:
+                    print("아직 실행한 도구가 없어요.")
+                for r in reversed(rows):
+                    appr = {None: "", 1: " 승인", 0: " 거부"}[r.approved]
+                    print(f"  {r.started_at[5:16].replace('T', ' ')} {_OUTCOME_ICON.get(r.outcome, '?')} "
+                          f"{r.tool_name} {r.args_json}{appr} — {r.message}")
         elif cmd == "v":
             self.record_and_process()
         elif cmd == "wav":
@@ -412,10 +450,38 @@ def build_voice(cfg: Config, assistant: Assistant) -> "VoiceManager":
                         SileroVAD(), llm_warmup=llm_warmup)
 
 
-def build_assistant(cfg: Config) -> Assistant:
+def console_approver(req: "ApprovalRequest") -> bool:
+    """콘솔에서 승인 받기. 'y' 또는 '네'만 승인, 나머지는 모두 거부 (기본 거부)."""
+    print(f"\n🔐 승인 필요 [위험도 {req.risk.label}] {req.summary}")
+    try:
+        answer = input(f"   실행할까요? (y/N, {req.timeout_s:g}초 안에 답하지 않으면 취소) ").strip().lower()
+    except (EOFError, KeyboardInterrupt):
+        return False
+    return answer in {"y", "yes", "네", "예", "ㅇ"}
+
+
+def build_assistant(cfg: Config, approver: "Callable[[ApprovalRequest], bool] | None" = console_approver) -> Assistant:
     db = open_database(cfg.data_dir / "assistant.db")
-    return Assistant(OllamaClient.from_config(cfg), ConversationRepository(db),
-                     max_turns=cfg.history_max_turns, num_ctx=cfg.llm_num_ctx)
+    repo = ConversationRepository(db)
+    client = OllamaClient.from_config(cfg)
+    agent = None
+    if cfg.tools_enabled:
+        from agent.agent import Agent
+        from agent.tool_router import ToolRouter
+        from database.task_history import TaskHistoryRepository
+        from security.permission_manager import PermissionManager
+        from tools import build_default_registry
+
+        registry = build_default_registry()
+        holder: dict[str, Assistant] = {}
+        router = ToolRouter(registry, PermissionManager(approver, timeout_s=cfg.approval_timeout_s),
+                            TaskHistoryRepository(db),
+                            conversation_id=lambda: holder["a"].current_conversation_id if "a" in holder else None)
+        agent = Agent(client, registry, router, max_rounds=cfg.agent_max_rounds)
+    assistant = Assistant(client, repo, max_turns=cfg.history_max_turns, num_ctx=cfg.llm_num_ctx, agent=agent)
+    if agent is not None:
+        holder["a"] = assistant
+    return assistant
 
 
 def main() -> None:

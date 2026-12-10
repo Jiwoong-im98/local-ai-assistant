@@ -18,7 +18,7 @@
 5. 무해한 시험용 Tool(예: 현재 시각)로 전체 흐름 테스트. 잘못된 이름·인자 거부 테스트.
 
 ## Outputs
-- Code: agent/, security/, tools/, core/, tests/
+- Code: agent/, security/, tools/, core/, tests/, llm/ (tool calling 지원), database/ (task_history, FR-27), app/ (콘솔 승인·표시)
 - tool-design.md -> output/
 - check.md -> output/
 

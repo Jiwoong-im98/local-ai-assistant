@@ -1,7 +1,7 @@
 # TRD — Local AI Assistant
 2026-12-10
 
-- 문서 버전: 0.4 (Phase 3 구현 반영)
+- 문서 버전: 0.5 (Phase 4 구현 반영)
 - 기준: `_config/spec.md` v2.0, `prd.md` v0.1
 - 상세도: **Phase 1~2 = 구현 수준**, Phase 3~8 = 인터페이스 수준 (각 스테이지 진입 시 구체화)
 - 표기: **[제안]** = 명세서에 없는 새 결정. **[확인]** = 설치된 패키지에서 직접 확인한 사실.
@@ -234,7 +234,7 @@ class Player(Protocol):        def play(self, clip: AudioClip) -> None; def stop
 - 실측: preload 후 첫 소리 1.3~1.8s (음성 파일 입력, 마이크 미측정).
 - 콘솔 PTT: `/v` 입력으로 녹음 시작, Enter로 끝. 누르고 있는 동안 녹음하는 방식은 Phase 6에서 Qt 키 이벤트로.
 
-## 6. Agent / Tool (Phase 4, 인터페이스 수준)
+## 6. Agent / Tool (Phase 4 상세: `04_agent_tools/output/tool-design.md`)
 
 ### 6.1 Tool 정의
 ```python
@@ -268,7 +268,10 @@ LLM 응답 (Ollama tool calling: tools=[JSON Schema])
  → ToolResult 검증 → task_history 기록 → LLM이 결과를 자연어로 설명
 ```
 - Tool 결과 텍스트는 "데이터"로만 프롬프트에 넣고, 그 안의 지시는 따르지 않도록 시스템 프롬프트에 명시.
-- Tool 선택이 약하면 대안: `format=` JSON 스키마로 의도 분류 → 인자 추출 2단계 **[제안]**.
+- ~~Tool 선택이 약하면 2단계 JSON 방식~~ → 불필요. Ollama 기본 tool calling으로 FR-20 18/20 실측 (ADR-16).
+- 구현 반영: `ToolResult`의 판정은 `Outcome` 9종(success/unverified/failed/error/timeout/unknown_tool/invalid_args/denied/cancelled).
+  잘못된 인자는 1회 재시도, 같은 호출 반복·거부·중단 뒤에는 도구를 끄고 설명만 받는다. 최대 4라운드.
+- `messages`에는 사용자 입력과 최종 답만 저장하고, Tool 호출은 `task_history`에 저장한다.
 
 ## 7. PC 제어 (Phase 5, 인터페이스 수준)
 
@@ -302,7 +305,7 @@ memories(id, content, tags, source_message_id, created_at, updated_at)
 task_history(id, conversation_id, tool_name, args_json, risk, approved, ok, verified, message, started_at, duration_ms)
 tool_permissions(tool_name TEXT PRIMARY KEY, enabled INTEGER, risk_override TEXT)
 ```
-- `task_history`는 Phase 4에서 먼저 만든다 (FR-27 Must) **[제안]**.
+- `task_history`는 Phase 4에서 만들었다 (`002_task_history.sql`). 실제 열: approved(NULL=승인 대상 아님), outcome 추가.
 - 기억 검색은 SQLite FTS5 키워드 검색부터. 임베딩 검색은 필요성이 확인되면 제안.
 - `args_json`에는 비밀값을 넣지 않는다 (Tool 인자에 비밀값이 오지 않도록 설계).
 
@@ -384,6 +387,8 @@ Phase 1 필수 테스트:
 | ADR-08 | `.env` 직접 파싱, python-dotenv 미사용 | 의존성 최소화 | 제안 |
 | ADR-13 | STT faster-whisper large-v3-turbo GPU int8_float16, CPU small 대체 | 짧은 명령 0.31s, CER 1.1%, LLM과 합쳐 VRAM 4.2GB (03 engine-selection.md) | 확정 |
 | ADR-14 | TTS Supertonic 3 (CPU), Windows Heami 대체. Qwen3-TTS 기각 | 0.8~1.0s/짧은 문장, CER 1.1%. Qwen3-TTS는 LLM과 VRAM 6.06/6.14GB, RTF 2.7 | 확정 |
+| ADR-16 | Ollama 기본 tool calling 사용 (2단계 JSON 방식 미채택) | 기본 모델이 `tools`를 지원하고 대화/작업 구분 18/20, 인자 추출 정확 (04 tool-design.md) | 확정 |
+| ADR-17 | 승인은 기본 거부 (콜백 없음·60초 무응답·오류 → 거부), 위험도는 올리기만 허용 | FR-23, spec §6.2 | 확정 |
 | ADR-15 | GPU STT는 시간 제한 워밍업 후 사용, preload는 STT→LLM→TTS 순서 | DLL 누락 시 GPU 인코딩이 오류 없이 멈춤(평가 중 실측). Whisper 로드 직후 첫 LLM 호출 +2.1s | 확정 |
 
 ## 15. 미결 기술 사항
@@ -392,7 +397,7 @@ Phase 1 필수 테스트:
 2. ~~한국어 TTS 엔진~~ → ADR-14 (음색은 사용자 청취 후 `TTS_VOICE`로 조정)
 3. ~~STT 모델 크기~~ → ADR-13
 4. YouTube Music 제어 방식 Playwright vs 미디어 키 (Phase 5)
-5. Ollama tool calling 품질이 부족할 때 2단계 JSON 방식 전환 여부 (Phase 4)
+5. ~~2단계 JSON 방식 전환 여부~~ → ADR-16 (불필요)
 6. PTT 전역 단축키 구현 방식 — 콘솔은 `/v`+Enter로 확정, GUI 방식은 Phase 6
 
 ## 변경 이력
@@ -403,3 +408,4 @@ Phase 1 필수 테스트:
 | 0.3 | 2026-12-10 | Phase 2 반영: ADR-11·12, 문맥 토큰 예산은 memory/conversation.py (02 schema.md) |
 | 0.2 | 2026-12-10 | Phase 1 실측 반영: 기본 모델 확정(ADR-09), think 처리(ADR-10), §12 측정 대상 갱신 |
 | 0.4 | 2026-12-10 | Phase 3 반영: 음성 엔진 확정 §5.3, ADR-13·14·15, §13 의존성 |
+| 0.5 | 2026-12-10 | Phase 4 반영: §6 구현 내용, task_history 생성, ADR-16·17 |

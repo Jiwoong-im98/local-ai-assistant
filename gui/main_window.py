@@ -1,0 +1,405 @@
+"""메인 창 (spec §7, FR-60~65).
+
+왼쪽: 대화 기록 / 가운데 탭: 대화(+음성), 작업 이력, 설정 / 아래: 상태 표시줄.
+메인 스레드는 화면만 다루고, 대화·음성·모델 조회는 모두 Bridge 워커에서 실행한다.
+"""
+from __future__ import annotations
+
+import logging
+from typing import Callable
+
+from PySide6.QtCore import QEvent, QObject, Qt
+from PySide6.QtGui import QCloseEvent
+from PySide6.QtWidgets import (QApplication, QHBoxLayout, QLabel, QListWidget, QListWidgetItem, QMainWindow,
+                               QMessageBox, QPushButton, QSplitter, QTabWidget, QVBoxLayout, QWidget)
+
+from gui.approval_dialog import ApprovalDialog
+from gui.bridge import Bridge, PendingApproval
+from gui.chat_widget import ChatWidget
+from gui.settings_widget import SettingsWidget
+from gui.task_widget import TaskWidget
+from gui.voice_widget import VoiceWidget
+from llm.errors import AssistantError
+from llm.ollama_client import ChatResult
+
+log = logging.getLogger(__name__)
+
+TOOL_ICON = {"success": "✓", "unverified": "≈", "failed": "✗", "error": "✗", "timeout": "⏱",
+             "unknown_tool": "⛔", "invalid_args": "⛔", "denied": "🚫", "cancelled": "–"}
+
+
+class _PttKeyFilter(QObject):
+    """창이 활성일 때 F9를 누르고 있는 동안 녹음 (키 반복 무시)."""
+
+    def __init__(self, window: "MainWindow") -> None:
+        super().__init__(window)
+        self.window = window
+
+    def eventFilter(self, obj, ev) -> bool:  # noqa: N802
+        if ev.type() in (QEvent.Type.KeyPress, QEvent.Type.KeyRelease) and ev.key() == Qt.Key.Key_F9:
+            if ev.isAutoRepeat() or not self.window.isActiveWindow():
+                return ev.isAutoRepeat()
+            if ev.type() == QEvent.Type.KeyPress:
+                self.window.start_recording()
+            else:
+                self.window.stop_recording()
+            return True
+        return False
+
+
+class MainWindow(QMainWindow):
+    def __init__(self, cfg, assistant, *, bridge: Bridge, voice_factory: Callable[[], object] | None = None,
+                 safety_info: dict | None = None, preload_voice: bool = True) -> None:
+        super().__init__()
+        self.cfg = cfg
+        self.assistant = assistant
+        self.bridge = bridge
+        self._voice_factory = voice_factory
+        self.voice = None
+        self.tts_for_text = bool(getattr(cfg, "tts_for_text", False))
+        self.recording = False
+        self._pending_dialogs: list[ApprovalDialog] = []
+        self.setWindowTitle("로컬 AI 비서")
+        self.resize(1100, 760)
+
+        # ---- 위젯
+        self.history = QListWidget()
+        self.new_btn = QPushButton("+ 새 대화")
+        self.del_btn = QPushButton("삭제")
+        side = QWidget()
+        sl = QVBoxLayout(side)
+        sl.setContentsMargins(0, 0, 0, 0)
+        sl.addWidget(QLabel("대화 기록"))
+        sl.addWidget(self.history, 1)
+        row = QHBoxLayout()
+        row.addWidget(self.new_btn)
+        row.addWidget(self.del_btn)
+        sl.addLayout(row)
+
+        self.chat = ChatWidget()
+        self.voice_w = VoiceWidget()
+        chat_page = QWidget()
+        cl = QVBoxLayout(chat_page)
+        cl.addWidget(self.chat, 1)
+        cl.addWidget(self.voice_w)
+        self.tasks = TaskWidget()
+        self.settings = SettingsWidget()
+        self.tabs = QTabWidget()
+        self.tabs.addTab(chat_page, "대화")
+        self.tabs.addTab(self.tasks, "작업 이력")
+        self.tabs.addTab(self.settings, "설정")
+
+        split = QSplitter()
+        split.addWidget(side)
+        split.addWidget(self.tabs)
+        split.setStretchFactor(1, 1)
+        split.setSizes([230, 870])
+        self.setCentralWidget(split)
+
+        self.ai_state = QLabel("대기")
+        self.voice_info = QLabel("")
+        self.statusBar().addWidget(self.ai_state, 1)
+        self.statusBar().addPermanentWidget(self.voice_info)
+
+        # ---- 연결
+        b = self.bridge
+        b.token.connect(self.chat.append_token)
+        b.turn_finished.connect(self._on_turn_finished)
+        b.tool_outcome.connect(self._on_tool)
+        b.transcript.connect(self._on_transcript)
+        b.voice_state.connect(self._on_voice_state)
+        b.approval_requested.connect(self._on_approval)
+        b.job_done.connect(self._on_job)
+        self.assistant.tool_listeners.append(b.tool_outcome.emit)  # 음성 턴의 Tool 결과도 받음
+
+        self.chat.send_requested.connect(self.send_text)
+        self.chat.cancel_requested.connect(self.cancel)
+        self.voice_w.ptt_pressed.connect(self.start_recording)
+        self.voice_w.ptt_released.connect(self.stop_recording)
+        self.new_btn.clicked.connect(self.new_conversation)
+        self.del_btn.clicked.connect(self.delete_conversation)
+        self.history.itemClicked.connect(self._open_item)
+        self.tasks.refresh_btn.clicked.connect(self.refresh_tasks)
+        self.settings.apply_requested.connect(self.apply_settings)
+        self.settings.refresh_models.connect(self.load_models)
+        self._key_filter = _PttKeyFilter(self)
+        QApplication.instance().installEventFilter(self._key_filter)
+
+        # ---- 초기 상태
+        self.settings.set_values(voice=getattr(cfg, "tts_voice", "F1"), tts_for_text=self.tts_for_text)
+        self.settings.set_models([], assistant.client.model)
+        if safety_info:
+            self.settings.set_safety(safety_info.get("level", "-"), safety_info.get("roots", []),
+                                     safety_info.get("apps", []))
+        self.refresh_history()
+        self.refresh_tasks()
+        self.load_models()
+        self._init_voice(preload_voice)
+        self.chat.view.add("안녕하세요! 무엇을 도와드릴까요? 🎙 버튼(또는 F9)을 누르고 말해도 돼요.", "info")
+        self.chat.focus_input()
+
+    # ------------------------------------------------------------------ 상태
+
+    def set_ai_state(self, text: str) -> None:
+        self.ai_state.setText(text)
+
+    def _set_busy(self, busy: bool) -> None:
+        self.chat.set_busy(busy)
+        self.history.setEnabled(not busy)
+        self.new_btn.setEnabled(not busy)
+        self.del_btn.setEnabled(not busy)
+
+    # ------------------------------------------------------------------ 텍스트
+
+    def send_text(self, text: str) -> None:
+        if self.bridge.busy:
+            return
+        self.chat.view.add(text, "user")
+        self.chat.begin_reply()
+        self._set_busy(True)
+        self.set_ai_state("생각 중…")
+        b = self.bridge
+        if self.tts_for_text and self.voice is not None:
+            started = b.run_turn(lambda c: self.voice.speak_reply(text, on_token=b.token.emit, cancel=c))
+        else:
+            started = b.run_turn(lambda c: self.assistant.send_text(text, on_token=b.token.emit, cancel=c))
+        if not started:
+            self._set_busy(False)
+
+    def cancel(self) -> None:
+        self.bridge.request_cancel()
+        if self.voice is not None:
+            self.voice.stop_speaking()
+        self.set_ai_state("중단하는 중…")
+
+    def _on_tool(self, out) -> None:
+        self.chat.view.add(f"{TOOL_ICON.get(out.outcome.value, '?')} [{out.tool_name}] {out.message}", "tool")
+        self.tasks.set_current(f"{out.tool_name} — {out.message}")
+
+    def _on_turn_finished(self, result, err) -> None:
+        self._set_busy(False)
+        self.tasks.set_current(None)
+        if err is not None:
+            self.chat.end_reply()
+            self._show_error(err)
+        else:
+            reply, turn_error = self._unpack(result)
+            if reply is None:
+                self.chat.end_reply(cancelled=True)
+            else:
+                self.chat.end_reply(reply.text, cancelled=reply.cancelled)
+            if turn_error is not None:
+                self._show_error(turn_error)
+            timings = getattr(result, "timings", None)
+            if timings and "first_audio_ms" in timings:
+                self.chat.view.add(f"인식 {timings.get('stt_ms', 0) / 1000:.1f}s · 첫 소리 "
+                                   f"{timings['first_audio_ms'] / 1000:.1f}s", "info")
+        self.set_ai_state("대기")
+        self.refresh_history()
+        self.refresh_tasks()
+        self.chat.focus_input()
+
+    @staticmethod
+    def _unpack(result):
+        if isinstance(result, ChatResult):
+            return result, None
+        return getattr(result, "reply", None), getattr(result, "error", None)  # VoiceTurn
+
+    def _show_error(self, err) -> None:
+        if isinstance(err, AssistantError):
+            msg = err.user_message
+        elif isinstance(err, RuntimeError):
+            msg = str(err)
+        else:
+            msg = f"예기치 못한 오류가 발생했어요 ({type(err).__name__}). 로그를 확인해 주세요."
+        self.chat.view.add("⚠ " + msg, "error")
+        self.statusBar().showMessage(msg, 8000)
+
+    # ------------------------------------------------------------------ 음성
+
+    def _init_voice(self, preload: bool) -> None:
+        if self._voice_factory is None:
+            self.voice_w.set_available(False, "음성 기능이 꺼져 있어요 (VOICE_ENABLED)")
+            return
+        try:
+            self.voice = self._voice_factory()
+        except AssistantError as e:
+            self.voice_w.set_available(False, e.user_message)
+            return
+        self.voice.on_state = lambda s: self.bridge.voice_state.emit(s.value)
+        if preload:
+            self.voice_w.set_state("준비 중")
+            self.voice_info.setText("음성 모델 준비 중…")
+            self.bridge.run_job("preload", self.voice.preload)
+        else:
+            self.voice_w.set_state("대기")
+
+    def start_recording(self) -> None:
+        if self.voice is None or self.recording or self.bridge.busy:
+            return
+        try:
+            self.voice.start_recording()
+        except AssistantError as e:
+            self._show_error(e)
+            return
+        except RuntimeError as e:
+            self.statusBar().showMessage(str(e), 4000)
+            return
+        self.recording = True
+
+    def stop_recording(self) -> None:
+        if not self.recording:
+            return
+        self.recording = False
+        clip = self.voice.stop_recording()
+        if clip.duration_s < 0.3:
+            self.statusBar().showMessage("너무 짧아요. 버튼을 누른 채로 말씀해 주세요.", 4000)
+            self.voice_w.set_state("대기")
+            return
+        self._set_busy(True)
+        b = self.bridge
+        self._voice_reply_started = False
+        b.run_turn(lambda c: self.voice.process(clip, on_token=b.token.emit,
+                                                on_transcript=lambda tr: b.transcript.emit(tr.text), cancel=c))
+
+    def _on_transcript(self, text: str) -> None:
+        self.chat.view.add("🎙 " + text, "user")
+        self.chat.begin_reply()
+
+    def _on_voice_state(self, state: str) -> None:
+        self.voice_w.set_state(state)
+        if state != "대기":
+            self.set_ai_state(state)
+
+    # ------------------------------------------------------------------ 승인
+
+    def _on_approval(self, pending: PendingApproval) -> None:
+        dlg = ApprovalDialog(pending, self)
+        self._pending_dialogs.append(dlg)
+        dlg.finished.connect(lambda _r: self._pending_dialogs.remove(dlg) if dlg in self._pending_dialogs else None)
+        self.tasks.set_current(f"승인 대기: {pending.request.summary}")
+        dlg.open()
+
+    # ------------------------------------------------------------------ 백그라운드 작업 결과
+
+    def load_models(self) -> None:
+        self.bridge.run_job("models", self.assistant.client.list_models)
+
+    def _on_job(self, tag: str, result, err) -> None:
+        if tag == "models":
+            if err is None:
+                self.settings.set_models(result, self.assistant.client.model)
+            else:
+                self._show_error(err)
+        elif tag == "preload":
+            if err is not None:
+                self.voice_w.set_available(False, str(err))
+                self.voice_info.setText("음성 준비 실패")
+                return
+            info = result or {}
+            stt, tts = info.get("stt", "?"), info.get("tts", "?")
+            ok = not str(stt).startswith("실패")
+            self.voice_w.set_available(ok, str(stt))
+            if ok:
+                self.voice_w.set_state("대기")
+            self.voice_info.setText(f"인식 {stt} · 합성 {tts}")
+            self.settings.stt_label.setText(str(stt))
+            try:
+                self.settings.mic_label.setText(self.voice.recorder.check_device())
+            except AssistantError as e:
+                self.settings.mic_label.setText(e.user_message)
+            self.voice_w.set_devices(self.settings.mic_label.text())
+        elif tag == "voice_change" and err is not None:
+            self._show_error(err)
+
+    # ------------------------------------------------------------------ 대화 기록
+
+    def refresh_history(self) -> None:
+        self.history.clear()
+        current = self.assistant.current_conversation_id
+        for c in self.assistant.list_conversations():
+            item = QListWidgetItem(f"{c.title}\n{c.updated_at[5:16].replace('T', ' ')} · {c.message_count}개")
+            item.setData(Qt.ItemDataRole.UserRole, c.id)
+            self.history.addItem(item)
+            if c.id == current:
+                item.setSelected(True)
+
+    def _open_item(self, item: QListWidgetItem) -> None:
+        cid = item.data(Qt.ItemDataRole.UserRole)
+        try:
+            messages = self.assistant.open_conversation(cid)
+        except Exception as e:  # noqa: BLE001
+            self._show_error(e)
+            return
+        self.chat.view.clear()
+        for m in messages:
+            kind = "user" if m.role == "user" else "assistant"
+            text = ("🎙 " if m.input_mode == "voice" and m.role == "user" else "") + m.content
+            if m.status != "ok":
+                text += f"  ({'중단됨' if m.status == 'cancelled' else '오류'})"
+            self.chat.view.add(text, kind)
+        self.tabs.setCurrentIndex(0)
+
+    def new_conversation(self) -> None:
+        self.assistant.new_conversation()
+        self.chat.view.clear()
+        self.chat.view.add("새 대화를 시작했어요.", "info")
+        self.refresh_history()
+
+    def delete_conversation(self) -> None:
+        item = self.history.currentItem()
+        if item is None:
+            return
+        cid = item.data(Qt.ItemDataRole.UserRole)
+        if QMessageBox.question(self, "대화 삭제", "이 대화를 삭제할까요? 되돌릴 수 없어요.",
+                                QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
+                                QMessageBox.StandardButton.No) != QMessageBox.StandardButton.Yes:
+            return
+        was_current = cid == self.assistant.current_conversation_id
+        self.assistant.delete_conversation(cid)
+        if was_current:
+            self.chat.view.clear()
+        self.refresh_history()
+
+    # ------------------------------------------------------------------ 작업 이력
+
+    def refresh_tasks(self) -> None:
+        agent = self.assistant.agent
+        history = getattr(getattr(agent, "router", None), "history", None)
+        if history is not None:
+            self.tasks.show_records(history.recent(100))
+
+    # ------------------------------------------------------------------ 설정
+
+    def apply_settings(self, values: dict) -> None:
+        model = values.get("model")
+        if model and model != self.assistant.client.model:
+            self.assistant.client.model = model
+        self.tts_for_text = bool(values.get("tts_for_text"))
+        voice = values.get("tts_voice")
+        if voice and self.voice is not None:
+            self.bridge.run_job("voice_change", lambda: _set_tts_voice(self.voice.tts, voice))
+        self.settings.notice.setText(f"적용했어요 · 모델 {self.assistant.client.model} · 음색 {voice}"
+                                     f" · 텍스트 읽기 {'켬' if self.tts_for_text else '끔'}")
+
+    # ------------------------------------------------------------------ 종료
+
+    def closeEvent(self, e: QCloseEvent) -> None:  # noqa: N802
+        self.bridge.request_cancel()
+        if self.voice is not None:
+            self.voice.stop_speaking()
+        for d in list(self._pending_dialogs):
+            d.reject()
+        QApplication.instance().removeEventFilter(self._key_filter)
+        super().closeEvent(e)
+
+
+def _set_tts_voice(tts, voice: str) -> None:
+    """FallbackTTS(SupertonicTTS) 음색 바꾸기. 모델이 이미 올라와 있으면 새 음색 스타일을 불러온다."""
+    primary = getattr(tts, "primary", tts)
+    if not hasattr(primary, "voice"):
+        return
+    primary.voice = voice
+    inner = getattr(primary, "_tts", None)
+    if inner is not None:
+        primary._style = inner.get_voice_style(voice)

@@ -7,8 +7,8 @@
 단계별 계약은 `stages/NN_*/CONTEXT.md`, 진행 상태는 `stages/NN_*/output/check.md`.
 
 ## 현재 상태
-Phase 5: 콘솔 텍스트·음성 대화 + SQLite 저장 + 검증된 Tool 호출 + PC 제어
-(허용 프로그램 실행·종료, 볼륨·음소거, 미디어 키, 허용 폴더 파일 검색·복사·이동, 웹 페이지·YouTube Music 열기). GUI는 아직 없음.
+Phase 6: GUI·콘솔 텍스트·음성 대화 + SQLite 저장 + 검증된 Tool 호출 + PC 제어
+(허용 프로그램 실행·종료, 볼륨·음소거, 미디어 키, 허용 폴더 파일 검색·복사·이동, 웹 페이지·YouTube Music 열기).
 
 ### 안전장치 (권한 단계)
 `.env`의 `PERMISSION_LEVEL`로 비서에게 줄 권한의 깊이를 정한다. 단계보다 깊은 도구는 아예 등록되지 않는다.
@@ -37,8 +37,12 @@ copy .env.example .env    # 필요하면 LLM_MODEL 등 수정
 ## 실행
 
 ```powershell
-.venv\Scripts\python -m app.main
+.venv\Scripts\python -m app.gui_main   # GUI (Phase 6)
+.venv\Scripts\python -m app.main       # 콘솔
 ```
+
+GUI: 왼쪽 대화 기록, 가운데 대화·작업 이력·설정 탭. 🎙 버튼(또는 창이 활성일 때 F9)을 누르고 있는 동안 말하면 된다.
+위험 작업은 승인 창이 뜨며 기본 선택은 '취소', 60초 무응답이면 취소된다. 설정 탭의 변경은 실행 중에만 유지(저장은 Phase 7).
 
 콘솔 명령: `/help`, `/new`, `/list`, `/load <번호>`, `/show`, `/delete <번호>`, `/model <이름>`, `/models`, `/stats`, `/exit`. 생성 중 `Ctrl+C`로 응답 중단. 대화는 `data/assistant.db`에 저장된다.
 

@@ -1,7 +1,7 @@
 # TRD — Local AI Assistant
 2026-12-10
 
-- 문서 버전: 0.6 (Phase 5 구현 반영)
+- 문서 버전: 0.7 (Phase 6 구현 반영)
 - 기준: `_config/spec.md` v2.0, `prd.md` v0.1
 - 상세도: **Phase 1~2 = 구현 수준**, Phase 3~8 = 인터페이스 수준 (각 스테이지 진입 시 구체화)
 - 표기: **[제안]** = 명세서에 없는 새 결정. **[확인]** = 설치된 패키지에서 직접 확인한 사실.
@@ -290,10 +290,10 @@ LLM 응답 (Ollama tool calling: tools=[JSON Schema])
 - 경로 검증: `Path.resolve()` 후 허용 루트 하위인지 확인 (심볼릭 링크·`..` 우회 방지).
 - 구현 반영: 권한 단계 `PERMISSION_LEVEL` 0~3 (`security/policy.py`, ADR-18), 보호 폴더·실행 파일 확장자 차단, 종료는 WM_CLOSE, open_application은 창이 보여야 verified, 덮어쓰기·삭제 미지원. YouTube Music은 검색 화면 열기 + 미디어 키 (ytmusicapi 실측 실패로 C 미채택).
 
-## 8. GUI (Phase 6, 인터페이스 수준)
+## 8. GUI (Phase 6 상세: `06_gui/output/ui-notes.md`)
 
-- PySide6. 메인 스레드는 UI만. `Assistant` 호출은 `QThreadPool` + `QRunnable` 워커 **[제안]**, 결과는 Signal로.
-- `core/event_bus.py`: 순수 Python 이벤트(콜백) 버스. GUI 어댑터가 이를 Qt Signal로 변환 → core는 Qt에 의존하지 않음 **[제안]**.
+- PySide6(-Essentials). 메인 스레드는 UI만. 작업은 `gui/bridge.py`의 Python 데몬 워커 스레드, 결과는 Signal로 (ADR-19). `busy`는 메인 스레드에서만 변경.
+- 별도 event_bus 없이 core 콜백(on_token·on_transcript·on_state·`Assistant.tool_listeners`)을 Bridge가 Signal로 변환 → core는 Qt 비의존 (ADR-05 유지).
 - 승인 요청: core가 `ApprovalRequest` 이벤트 발행 → GUI 다이얼로그 → `threading.Event`로 응답 전달.
 - 이벤트 목록(초안): `state_changed`, `token`, `message_done`, `transcript`, `tool_started`, `tool_finished`, `approval_requested`, `error`.
 
@@ -367,7 +367,7 @@ Phase 1 필수 테스트:
 | nvidia-cublas-cu12, nvidia-cudnn-cu12 | 3 | CUDA Toolkit 없이 GPU STT | CUDA Toolkit 설치, 또는 CPU만 |
 | pycaw 20260927 / comtypes 1.5 | 5 | 볼륨 제어, 설정 후 값 다시 읽기 (MIT) | comtypes로 COM 직접 작성, nircmd(비권장) |
 | playwright | 5 | spec §3 | 미디어 키만 사용 |
-| PySide6 | 6 | spec §3 | — |
+| PySide6-Essentials 6.12 | 6 | spec §3 (QtWidgets·QtTest만, Addons 제외) | 전체 PySide6 (수백 MB 추가) |
 | pyinstaller | 8 | spec §3 | — |
 
 ## 14. 결정 기록 (ADR)
@@ -388,6 +388,7 @@ Phase 1 필수 테스트:
 | ADR-08 | `.env` 직접 파싱, python-dotenv 미사용 | 의존성 최소화 | 제안 |
 | ADR-13 | STT faster-whisper large-v3-turbo GPU int8_float16, CPU small 대체 | 짧은 명령 0.31s, CER 1.1%, LLM과 합쳐 VRAM 4.2GB (03 engine-selection.md) | 확정 |
 | ADR-14 | TTS Supertonic 3 (CPU), Windows Heami 대체. Qwen3-TTS 기각 | 0.8~1.0s/짧은 문장, CER 1.1%. Qwen3-TTS는 LLM과 VRAM 6.06/6.14GB, RTF 2.7 | 확정 |
+| ADR-19 | GUI 워커는 Python threading 데몬 스레드 (QRunnable 미사용) | core가 threading 기반, 창 닫은 뒤 QRunnable Signal 오류 확인. 대기 중 QTest.qWait는 GIL 점유로 워커를 굶기므로 테스트에서 쓰지 않음 | 확정 |
 | ADR-18 | 권한 단계(0 조회·1 일상·2 파일/종료·3 고위험, 기본 2): 단계 밖 Tool은 등록하지 않음. 보호 폴더·실행 파일은 단계와 무관하게 차단 | 사용자 요청(음성으로 권한 위임 시 깊이 제한) | 확정 |
 | ADR-16 | Ollama 기본 tool calling 사용 (2단계 JSON 방식 미채택) | 기본 모델이 `tools`를 지원하고 대화/작업 구분 18/20, 인자 추출 정확 (04 tool-design.md) | 확정 |
 | ADR-17 | 승인은 기본 거부 (콜백 없음·60초 무응답·오류 → 거부), 위험도는 올리기만 허용 | FR-23, spec §6.2 | 확정 |
@@ -412,3 +413,4 @@ Phase 1 필수 테스트:
 | 0.4 | 2026-12-10 | Phase 3 반영: 음성 엔진 확정 §5.3, ADR-13·14·15, §13 의존성 |
 | 0.5 | 2026-12-10 | Phase 4 반영: §6 구현 내용, task_history 생성, ADR-16·17 |
 | 0.6 | 2026-12-10 | Phase 5 반영: §7 구현, 권한 단계 ADR-18, pycaw |
+| 0.7 | 2026-12-10 | Phase 6 반영: §8 구현, ADR-19, PySide6-Essentials |

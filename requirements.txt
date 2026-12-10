@@ -15,3 +15,5 @@ nvidia-cudnn-cu12==9.29.0.40
 # Phase 5 PC 제어 — 이유와 대안: stages/05_pc_control/output/tool-list.md
 pycaw==20260927                # 시스템 볼륨 (Windows Core Audio). 대안: comtypes로 COM 인터페이스 직접 작성
 comtypes==1.5.0
+# Phase 6 GUI — spec §3. Essentials만 (QtWidgets·QtTest 포함, Addons 수백 MB 제외)
+PySide6-Essentials==6.12.1

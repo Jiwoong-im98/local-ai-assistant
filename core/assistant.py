@@ -30,6 +30,8 @@ class Assistant:
         self.agent = agent
         self.conversation = ConversationManager(repo, max_turns=max_turns, num_ctx=num_ctx)
         self.last_tool_outcomes: list[ToolOutcome] = []
+        # 모든 턴(텍스트·음성)의 Tool 결과를 받는 구독자 (GUI 작업 표시용)
+        self.tool_listeners: list[Callable[[ToolOutcome], None]] = []
         self._busy = threading.Lock()
 
     @property
@@ -88,8 +90,11 @@ class Assistant:
     def _collect(self, on_tool):
         def cb(out) -> None:
             self.last_tool_outcomes.append(out)
-            if on_tool is not None:
-                on_tool(out)
+            for listener in [*self.tool_listeners, *([on_tool] if on_tool else [])]:
+                try:
+                    listener(out)
+                except Exception:  # noqa: BLE001 - 표시 오류가 작업을 막지 않게
+                    log.exception("tool listener 오류")
         return cb
 
     # ------------------------------------------------------------------ 대화 목록

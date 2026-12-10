@@ -1,0 +1,353 @@
+"""GUI: 반응성, 스트리밍, 중단, 승인 다이얼로그, 오류 표시, 기록, 음성 PTT, 설정 (오프스크린 + 가짜 엔진)."""
+from __future__ import annotations
+
+import os
+import threading
+import time
+
+os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
+
+import numpy as np  # noqa: E402
+import pytest  # noqa: E402
+from PySide6.QtCore import QEvent, Qt, QTimer  # noqa: E402
+from PySide6.QtGui import QKeyEvent  # noqa: E402
+from PySide6.QtTest import QTest  # noqa: E402
+from PySide6.QtWidgets import QApplication  # noqa: E402
+
+from agent.agent import Agent  # noqa: E402
+from agent.schemas import NoArgs, RiskLevel, ToolResult, ToolSpec  # noqa: E402
+from agent.tool_registry import ToolRegistry  # noqa: E402
+from agent.tool_router import ToolRouter  # noqa: E402
+from core.assistant import Assistant  # noqa: E402
+from database.db import open_database  # noqa: E402
+from database.repositories import ConversationRepository  # noqa: E402
+from database.task_history import TaskHistoryRepository  # noqa: E402
+from gui.bridge import Bridge, LateApprover  # noqa: E402
+from gui.main_window import MainWindow  # noqa: E402
+from llm.errors import LLMUnavailableError  # noqa: E402
+from llm.ollama_client import ChatResult, ChatStats, ToolCall  # noqa: E402
+from security.permission_manager import PermissionManager  # noqa: E402
+from voice.audio import AudioClip, Transcript  # noqa: E402
+
+
+@pytest.fixture(scope="session")
+def qapp():
+    return QApplication.instance() or QApplication([])
+
+
+def wait_until(cond, timeout=5.0):
+    end = time.monotonic() + timeout
+    while time.monotonic() < end:
+        QApplication.processEvents()
+        if cond():
+            return True
+        time.sleep(0.02)  # QTest.qWait는 GIL을 잡고 기다려 워커 스레드를 굶긴다
+    return cond()
+
+
+# ------------------------------------------------------------------ 가짜 LLM
+
+class FakeLLM:
+    model = "fake-model"
+
+    def __init__(self, script=None, delay=0.0, error=None):
+        self.script = list(script or [])  # ChatResult 목록 (tool 루프용) — 비면 기본 답
+        self.delay, self.error = delay, error
+        self.calls = 0
+
+    def list_models(self):
+        return ["fake-model", "other-model"]
+
+    def health(self):
+        return type("H", (), {"error": None})()
+
+    def chat(self, messages, *, on_token=None, on_thinking=None, cancel=None, tools=None, **kw):
+        self.calls += 1
+        if self.error:
+            raise self.error
+        r = self.script.pop(0) if self.script else ChatResult("안녕하세요. 반가워요.", ChatStats())
+        if r.tool_calls:
+            return r
+        parts = [r.text[i:i + 3] for i in range(0, len(r.text), 3)]
+        got = []
+        for p in parts:
+            if cancel is not None and cancel.is_set():
+                return ChatResult("".join(got), None, cancelled=True)
+            time.sleep(self.delay)
+            got.append(p)
+            if on_token:
+                on_token(p)
+        return ChatResult("".join(got), ChatStats())
+
+
+class Calls:
+    def __init__(self):
+        self.log = []
+
+
+def build(tmp_path, llm, *, timeout_s=5.0, calls=None, voice_factory=None):
+    db = open_database(tmp_path / "g.db")
+    approver = LateApprover()
+    reg = ToolRegistry()
+    calls = calls if calls is not None else Calls()
+    reg.register(ToolSpec("probe_copy", "시험용 복사", NoArgs, RiskLevel.MEDIUM,
+                          lambda a: calls.log.append("copied") or ToolResult(True, True, "복사했어요"),
+                          summary=lambda a: "시험 파일 복사"))
+    router = ToolRouter(reg, PermissionManager(approver, timeout_s=timeout_s), TaskHistoryRepository(db))
+    a = Assistant(llm, ConversationRepository(db), max_turns=10, num_ctx=4096, agent=Agent(llm, reg, router))
+    router._conversation_id = lambda: a.current_conversation_id
+    bridge = Bridge()
+    approver.bridge = bridge
+    cfg = type("Cfg", (), {"tts_for_text": False, "tts_voice": "F1"})()
+    win = MainWindow(cfg, a, bridge=bridge, voice_factory=voice_factory,
+                     safety_info={"level": "2 (파일·종료)", "roots": ["문서"], "apps": ["메모장"]})
+    win.show()
+    return win, a, db, calls
+
+
+@pytest.fixture
+def make(qapp, tmp_path):
+    made = []
+
+    def _make(llm, **kw):
+        win, a, db, calls = build(tmp_path, llm, **kw)
+        made.append((win, db))
+        return win, a, calls
+
+    yield _make
+    for win, db in made:
+        win.close()
+        wait_until(lambda: not win.bridge.busy, 5)
+        db.close()
+
+
+# ------------------------------------------------------------------ 텍스트 대화
+
+def test_ui_stays_responsive_while_generating(make):
+    """생성 중에도 이벤트 루프가 돈다 (spec §7: 메인 스레드에서 추론 금지)."""
+    win, a, _ = make(FakeLLM(delay=0.3))
+    ticks = []
+    timer = QTimer()
+    timer.timeout.connect(lambda: ticks.append(time.monotonic()))
+    timer.start(20)
+    t0 = time.monotonic()
+    win.chat.input.setPlainText("안녕")
+    QTest.keyClick(win.chat.input, Qt.Key.Key_Return)
+    assert not win.chat.send_btn.isEnabled() and win.chat.cancel_btn.isEnabled()
+    assert wait_until(lambda: not win.bridge.busy, 10)
+    timer.stop()
+    elapsed = time.monotonic() - t0
+    assert elapsed > 0.9                       # 실제로 오래 걸린 작업이었고
+    gaps = np.diff(ticks)
+    assert len(ticks) >= elapsed / 0.02 * 0.5 and gaps.max() < 0.3  # 그동안 화면이 멈추지 않았다
+    assert win.chat.view.texts("user") == ["안녕"]
+    assert win.chat.view.texts("assistant")[-1] == "안녕하세요. 반가워요."
+    assert win.chat.send_btn.isEnabled()
+    assert win.history.count() == 1
+
+
+def test_streaming_shows_partial_text(make):
+    win, _, _ = make(FakeLLM(script=[ChatResult("가나다라마바사아자차카타파하")], delay=0.1))
+    win.send_text("글자")
+    assert wait_until(lambda: 0 < len(win.chat.view.texts("assistant")[-1]) < 14 and
+                      win.chat.view.texts("assistant")[-1] != "…", 5)
+    assert wait_until(lambda: not win.bridge.busy, 5)
+    assert win.chat.view.texts("assistant")[-1] == "가나다라마바사아자차카타파하"
+
+
+def test_cancel_button_stops_generation(make):
+    win, a, _ = make(FakeLLM(script=[ChatResult("가" * 300)], delay=0.05))
+    win.send_text("길게")
+    assert wait_until(lambda: len(win.chat.view.texts("assistant")[-1]) > 3, 5)
+    QTest.mouseClick(win.chat.cancel_btn, Qt.MouseButton.LeftButton)
+    assert wait_until(lambda: not win.bridge.busy, 5)
+    assert "⏹" in win.chat.view.texts("assistant")[-1]
+    assert a.conversation.messages[-1].status == "cancelled"
+
+
+def test_llm_error_is_shown(make):
+    win, _, _ = make(FakeLLM(error=LLMUnavailableError("http://localhost:11434")))
+    win.send_text("안녕")
+    assert wait_until(lambda: not win.bridge.busy, 5)
+    assert any("Ollama" in t for t in win.chat.view.texts("error"))
+    assert win.chat.send_btn.isEnabled()
+
+
+# ------------------------------------------------------------------ 승인
+
+def tool_script():
+    return [ChatResult("", tool_calls=[ToolCall("probe_copy", {})]), ChatResult("처리했어요.")]
+
+
+def wait_dialog(win):
+    assert wait_until(lambda: bool(win._pending_dialogs), 5)
+    return win._pending_dialogs[0]
+
+
+def test_approval_dialog_run(make):
+    win, _, calls = make(FakeLLM(script=tool_script()))
+    win.send_text("복사해 줘")
+    dlg = wait_dialog(win)
+    assert dlg.summary.text() == "시험 파일 복사" and dlg.cancel_btn.isDefault()
+    assert "승인 대기" in win.tasks.current.text()
+    assert calls.log == []                       # 승인 전에는 실행 안 됨
+    QTest.mouseClick(dlg.run_btn, Qt.MouseButton.LeftButton)
+    assert wait_until(lambda: not win.bridge.busy, 5)
+    assert calls.log == ["copied"]
+    assert any(t.startswith("✓ [probe_copy]") for t in win.chat.view.texts("tool"))
+    assert win.tasks.table.rowCount() == 1 and "완료" in win.tasks.table.item(0, 2).text()
+
+
+def test_approval_dialog_cancel_and_enter_key(make):
+    win, _, calls = make(FakeLLM(script=tool_script()))
+    win.send_text("복사해 줘")
+    dlg = wait_dialog(win)
+    QTest.keyClick(dlg, Qt.Key.Key_Return)       # Enter는 기본 버튼 = 취소
+    assert wait_until(lambda: not win.bridge.busy, 5)
+    assert calls.log == []
+    assert any(t.startswith("🚫 [probe_copy]") for t in win.chat.view.texts("tool"))
+
+
+def test_approval_dialog_times_out(make):
+    win, _, calls = make(FakeLLM(script=tool_script()), timeout_s=1.0)
+    win.send_text("복사해 줘")
+    wait_dialog(win)
+    assert wait_until(lambda: not win.bridge.busy, 6)
+    assert calls.log == [] and not win._pending_dialogs
+
+
+# ------------------------------------------------------------------ 기록·작업·설정
+
+def test_history_new_and_reopen(make):
+    win, a, _ = make(FakeLLM())
+    win.send_text("첫 대화")
+    assert wait_until(lambda: not win.bridge.busy, 5)
+    first_id = a.current_conversation_id
+    win.new_conversation()
+    win.send_text("두 번째")
+    assert wait_until(lambda: not win.bridge.busy, 5)
+    assert win.history.count() == 2
+    item = next(win.history.item(i) for i in range(win.history.count())
+                if win.history.item(i).data(Qt.ItemDataRole.UserRole) == first_id)
+    win._open_item(item)
+    assert win.chat.view.texts("user") == ["첫 대화"] and a.current_conversation_id == first_id
+
+
+def test_settings_apply_and_models_loaded(make):
+    win, a, _ = make(FakeLLM())
+    assert wait_until(lambda: win.settings.model.count() == 2, 5)
+    win.settings.model.setCurrentText("other-model")
+    win.settings.tts_for_text.setChecked(True)
+    QTest.mouseClick(win.settings.apply_btn, Qt.MouseButton.LeftButton)
+    assert a.client.model == "other-model" and win.tts_for_text
+    assert "other-model" in win.settings.notice.text()
+    assert win.settings.level_label.text().startswith("2")
+
+
+def test_busy_blocks_second_send(make):
+    win, _, _ = make(FakeLLM(delay=0.1))
+    win.send_text("하나")
+    win.send_text("둘")  # 무시되어야 함
+    assert wait_until(lambda: not win.bridge.busy, 5)
+    assert win.chat.view.texts("user") == ["하나"]
+
+
+# ------------------------------------------------------------------ 음성
+
+class FakeVoice:
+    def __init__(self, assistant):
+        self.assistant = assistant
+        self.on_state = None
+        self.recording = False
+        self.stopped_speaking = 0
+        self.recorder = type("R", (), {"check_device": staticmethod(lambda: "가짜 마이크")})()
+        self.tts = object()
+
+    def _state(self, s):
+        if self.on_state:
+            self.on_state(type("S", (), {"value": s})())
+
+    def preload(self):
+        return {"stt": "cuda:fake", "tts": "fake"}
+
+    def start_recording(self):
+        self.recording = True
+        self._state("녹음 중")
+
+    def stop_recording(self):
+        self.recording = False
+        self._state("대기")
+        return AudioClip(np.zeros(16000, dtype=np.float32), 16000)
+
+    def process(self, clip, *, on_token=None, on_transcript=None, cancel=None):
+        self._state("인식 중")
+        on_transcript(Transcript("지금 몇 시야", 1.0, 10, "fake"))
+        self._state("생각 중")
+        r = self.assistant.send_text("지금 몇 시야", on_token=on_token, cancel=cancel, input_mode="voice")
+        self._state("말하는 중")
+        self._state("대기")
+        return type("Turn", (), {"reply": r, "error": None, "timings": {"stt_ms": 300, "first_audio_ms": 1400}})()
+
+    def stop_speaking(self):
+        self.stopped_speaking += 1
+
+
+def test_voice_ptt_states_and_reply(qapp, tmp_path):
+    states = []
+    db_holder = {}
+
+    def factory():
+        return FakeVoice(db_holder["assistant"])
+
+    llm = FakeLLM()
+    db = open_database(tmp_path / "v.db")
+    a = Assistant(llm, ConversationRepository(db), max_turns=10, num_ctx=4096)
+    db_holder["assistant"] = a
+    bridge = Bridge()
+    cfg = type("Cfg", (), {"tts_for_text": False, "tts_voice": "F1"})()
+    win = MainWindow(cfg, a, bridge=bridge, voice_factory=factory)
+    bridge.voice_state.connect(states.append)
+    win.show()
+    try:
+        assert wait_until(lambda: "cuda:fake" in win.voice_info.text(), 5)
+        assert win.voice_w.button.isEnabled() and "가짜 마이크" in win.voice_w.device_label.text()
+        QTest.mousePress(win.voice_w.button, Qt.MouseButton.LeftButton)
+        assert win.voice.recording and "녹음 중" in win.voice_w.state_label.text()
+        QTest.mouseRelease(win.voice_w.button, Qt.MouseButton.LeftButton)
+        assert wait_until(lambda: not bridge.busy, 5)
+        QApplication.processEvents()
+        assert win.chat.view.texts("user") == ["🎙 지금 몇 시야"]
+        assert win.chat.view.texts("assistant")[-1] == "안녕하세요. 반가워요."
+        assert {"인식 중", "생각 중", "말하는 중"} <= set(states)
+        assert a.conversation.messages[0].input_mode == "voice"
+        assert any("첫 소리 1.4s" in t for t in win.chat.view.texts("info"))
+        # F9 누르고 있기
+        QApplication.sendEvent(win, QKeyEvent(QEvent.Type.KeyPress, Qt.Key.Key_F9, Qt.KeyboardModifier.NoModifier))
+        win.activateWindow()
+        win._key_filter.eventFilter(win, QKeyEvent(QEvent.Type.KeyPress, Qt.Key.Key_F9, Qt.KeyboardModifier.NoModifier))
+        if win.isActiveWindow():
+            assert win.voice.recording
+            win._key_filter.eventFilter(win, QKeyEvent(QEvent.Type.KeyRelease, Qt.Key.Key_F9,
+                                                       Qt.KeyboardModifier.NoModifier))
+            assert wait_until(lambda: not bridge.busy, 5)
+        # 중단 버튼은 말하기도 멈춘다
+        win.cancel()
+        assert win.voice.stopped_speaking >= 1
+    finally:
+        win.close()
+        db.close()
+
+
+def test_voice_unavailable_disables_button(make):
+    win, _, _ = make(FakeLLM(), voice_factory=None)
+    assert not win.voice_w.button.isEnabled() and "사용 불가" in win.voice_w.state_label.text()
+
+
+def test_bridge_job_runs_off_main_thread(qapp):
+    bridge = Bridge()
+    main = threading.get_ident()
+    got = []
+    bridge.job_done.connect(lambda tag, r, e: got.append((tag, r, e)))
+    bridge.run_job("t", threading.get_ident)
+    assert wait_until(lambda: bool(got), 3)
+    assert got[0][0] == "t" and got[0][1] != main and got[0][2] is None

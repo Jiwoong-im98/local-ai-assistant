@@ -76,18 +76,39 @@ class VoiceManager:
         - TTS: 짧은 문장을 한 번 합성해 ONNX 세션을 데운다.
         """
         info: dict[str, str] = {}
-        # 순서 중요: Whisper가 GPU에 올라온 직후 첫 LLM 호출이 2초 이상 느려지는 것을 실측 →
-        # STT를 먼저 올리고 LLM을 그다음에 데운다.
+        # TTS(Supertonic)는 CPU에서 돌아 GPU 작업(STT·LLM)과 겹치지 않으므로 동시에 준비한다
+        tts_thread = threading.Thread(target=self._preload_tts, args=(info,), name="preload-tts", daemon=True)
+        tts_thread.start()
+        # LLM은 Ollama 서버 프로세스가 올리므로 Whisper(이 프로세스) 적재와 동시에 시작한다.
+        # 예전에는 Whisper 적재 직후 첫 LLM 호출이 느려져 차례로 했지만, 동시에 올린 뒤 짧게 한 번 더 데우면
+        # 첫 실제 답변도 0.1초대로 같다 (실측: 차례 13.3~13.9s → 동시 6.9~7.6s, LLM이 내려가 있던 상태)
+        llm_err: list[AssistantError] = []
+
+        def warm_llm() -> None:
+            try:
+                self.llm_warmup()
+            except AssistantError as e:
+                llm_err.append(e)
+            except Exception as e:  # noqa: BLE001 - 스레드에서 죽지 않게
+                llm_err.append(AssistantError(f"LLM 준비 실패 ({type(e).__name__})", str(e)))
+
+        llm_thread = None
+        if self.llm_warmup is not None:
+            llm_thread = threading.Thread(target=warm_llm, name="preload-llm", daemon=True)
+            llm_thread.start()
         try:
             info["stt"] = self.stt.load()
         except AssistantError as e:
             info["stt"] = f"실패: {e.user_message}"
-        if self.llm_warmup is not None:
-            try:
-                self.llm_warmup()
-                info["llm"] = "ok"
-            except AssistantError as e:
-                info["llm"] = f"실패: {e.user_message}"
+        if llm_thread is not None:
+            llm_thread.join()
+            if not llm_err:
+                warm_llm()          # Whisper가 GPU에 올라온 뒤 한 번 더 (0.1초 정도)
+            info["llm"] = f"실패: {llm_err[0].user_message}" if llm_err else "ok"
+        tts_thread.join()
+        return info
+
+    def _preload_tts(self, info: dict[str, str]) -> None:
         try:
             load = getattr(self.tts, "load", None)
             if callable(load):
@@ -96,7 +117,8 @@ class VoiceManager:
             info["tts"] = getattr(self.tts, "name", "?")
         except AssistantError as e:
             info["tts"] = f"실패: {e.user_message}"
-        return info
+        except Exception as e:  # noqa: BLE001 - 스레드에서 죽지 않게
+            info["tts"] = f"실패: {type(e).__name__}"
 
     # ------------------------------------------------------------------ 녹음
 

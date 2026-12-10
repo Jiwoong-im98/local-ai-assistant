@@ -110,8 +110,13 @@ class WhisperSTT:
         if self._factory is not None:
             return self._factory(name, device=device, compute_type=compute)
         from faster_whisper import WhisperModel
-        return WhisperModel(name, device=device, compute_type=compute,
-                            cpu_threads=self.cpu_threads if device == "cpu" else 0)
+        kw = dict(device=device, compute_type=compute, cpu_threads=self.cpu_threads if device == "cpu" else 0)
+        try:
+            # 받아 둔 모델이 있으면 인터넷(Hugging Face)에 버전을 묻지 않고 바로 쓴다 (시작 단축, 오프라인에서도 깔끔)
+            return WhisperModel(name, local_files_only=True, **kw)
+        except Exception as e:  # noqa: BLE001 - 캐시에 없으면 처음 한 번 내려받기
+            log.info("STT 모델 캐시 없음 → 내려받기 (%s)", type(e).__name__)
+            return WhisperModel(name, **kw)
 
     def _warmup(self, model: Any) -> None:
         segs, _ = model.transcribe(np.zeros(STT_SAMPLE_RATE, dtype=np.float32), language=self.language,

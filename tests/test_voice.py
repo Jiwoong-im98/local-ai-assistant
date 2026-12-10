@@ -446,3 +446,40 @@ def test_real_full_voice_turn(tmp_path):
     assert msgs[0].input_mode == "voice"
     print("\nVOICE TIMINGS", {k: round(v) for k, v in turn.timings.items()}, "device", stt.device)
     assert turn.timings["first_audio_ms"] < 5000  # NFR-03 [가설] 5초
+
+
+def test_preload_runs_stt_and_llm_together_then_rewarms():
+    """시작 단축: STT 적재 중에 LLM도 같이 데우고, 끝나고 한 번 더 데운다. TTS도 따로 준비된다."""
+    import time as _t
+    events = []
+
+    class SlowSTT(FakeSTT):
+        def load(self):
+            events.append("stt-start")
+            _t.sleep(0.3)
+            events.append("stt-end")
+            return "fake"
+
+    def warm():
+        events.append("llm")
+
+    vm, _, _ = manager(stt=SlowSTT())
+    vm.llm_warmup = warm
+    t0 = _t.perf_counter()
+    info = vm.preload()
+    assert info["stt"] == "fake" and info["llm"] == "ok" and "tts" in info
+    assert events.count("llm") == 2
+    assert events.index("llm") < events.index("stt-end")       # STT가 끝나기 전에 LLM도 시작
+    assert events[-1] == "llm"                                   # STT 뒤 한 번 더
+    assert _t.perf_counter() - t0 < 2
+
+
+def test_preload_reports_llm_failure_without_crashing():
+    from llm.errors import AssistantError
+
+    def broken():
+        raise AssistantError("Ollama에 연결할 수 없어요.")
+    vm, _, _ = manager()
+    vm.llm_warmup = broken
+    info = vm.preload()
+    assert info["llm"].startswith("실패") and info["stt"] == "fake"

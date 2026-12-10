@@ -11,7 +11,7 @@ PROJECT_ROOT = Path(__file__).resolve().parent.parent
 @dataclass(frozen=True)
 class Config:
     ollama_host: str = "http://localhost:11434"
-    llm_model: str = "qwen3:4b-instruct-2507-q4_K_M"  # Phase 1 벤치마크 추천 (사람 확정 대기)
+    llm_model: str = "qwen3:4b-instruct-2507-q4_K_M"  # TRD ADR-09
     llm_num_ctx: int = 4096
     llm_think: bool = False
     llm_temperature: float = 0.7

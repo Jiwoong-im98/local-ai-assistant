@@ -1,7 +1,7 @@
 # TRD — Local AI Assistant
 2026-12-10
 
-- 문서 버전: 0.1 (초안, 사람 검토 대기)
+- 문서 버전: 0.2 (Phase 1 실측 반영, 승인)
 - 기준: `_config/spec.md` v2.0, `prd.md` v0.1
 - 상세도: **Phase 1~2 = 구현 수준**, Phase 3~8 = 인터페이스 수준 (각 스테이지 진입 시 구체화)
 - 표기: **[제안]** = 명세서에 없는 새 결정. **[확인]** = 설치된 패키지에서 직접 확인한 사실.
@@ -49,7 +49,7 @@ gui (PySide6) ──▶ core ──▶ agent ──▶ llm
 | 키 | 기본값 | 설명 |
 |---|---|---|
 | `OLLAMA_HOST` | `http://localhost:11434` | |
-| `LLM_MODEL` | `qwen3:4b` | Phase 1 실측 후 확정 |
+| `LLM_MODEL` | `qwen3:4b-instruct-2507-q4_K_M` | Phase 1 실측으로 확정 (ADR-09) |
 | `LLM_NUM_CTX` | `4096` | KV Cache·VRAM 제한 |
 | `LLM_THINK` | `false` | Qwen3 thinking 모드. 지연 때문에 기본 끔 **[제안]** |
 | `LLM_TEMPERATURE` | `0.7` | 대화용. Tool 선택 시는 0.2 **[제안]** |
@@ -339,7 +339,8 @@ Phase 1 필수 테스트:
 
 ## 12. 성능 측정 (Phase 1 `_tools/bench_llm.py`)
 
-- 대상: `qwen3:4b`, `qwen3:1.7b` (+ 미결 사항에 따라 `exaone3.5:7.8b`), 각각 think 꺼짐/켜짐.
+- 대상: `qwen3:4b-instruct-2507-q4_K_M`, `qwen3:4b`(thinking 전용), `qwen3:1.7b`, 각각 지원하는 think 모드.
+- 모델별 think 지원 값은 `/api/show`의 `thinking.values`로 확인한다 (파이썬 클라이언트에는 이 필드가 없음).
 - 절차: 모델 언로드(`keep_alive=0`) → 콜드 요청 1회(load_duration) → 웜 요청 5회 (한국어 프롬프트 5종).
 - 수집: Ollama 응답 시간 필드, 첫 토큰 시간(클라이언트 측정), NVML VRAM 사용량, psutil 시스템 RAM, `ollama ps`의 CPU/GPU 분할 비율.
 - 기록: 측정 조건(전원 모드, 전원 연결 여부, num_ctx, 날짜) + 결과 표 + 응답 샘플 → `stages/01_env_llm/output/benchmark.md`.
@@ -368,13 +369,15 @@ Phase 1 필수 테스트:
 | ADR-03 | LLM이 만든 코드·셸 실행 금지, Tool Registry만 | spec §6.2 | 확정 |
 | ADR-04 | ORM 없이 sqlite3 + SQL 마이그레이션 | 테이블 6개 수준 | 제안 |
 | ADR-05 | core는 Qt 비의존, GUI 어댑터가 Signal 변환 | 콘솔·테스트 재사용 | 제안 |
-| ADR-06 | Qwen3 thinking 기본 끔 | 음성 지연 | 제안, Phase 1 실측으로 확인 |
+| ADR-06 | Qwen3 thinking 기본 끔 | 음성 지연 (thinking 시 첫 토큰 15~18초 실측) | 확정 |
+| ADR-09 | 기본 모델 `qwen3:4b-instruct-2507-q4_K_M` | 첫 토큰 0.04s, 84tok/s, VRAM +2.9GB, 한국어 품질 최상 (01 benchmark.md) | 확정 |
+| ADR-10 | 모델이 지원하지 않는 think 값은 지원 값으로 바꿔 요청, 본문에 섞인 생각은 제거 | `qwen3:4b` 태그는 thinking 전용 | 확정 |
 | ADR-07 | Pydantic v2로 Tool 인자 스키마·검증 통일 | 이미 의존성에 포함 | 제안 |
 | ADR-08 | `.env` 직접 파싱, python-dotenv 미사용 | 의존성 최소화 | 제안 |
 
 ## 15. 미결 기술 사항
 
-1. 기본 모델 (Phase 1 실측 후)
+1. ~~기본 모델~~ → ADR-09로 확정
 2. 한국어 TTS 엔진·음성·라이선스 (Phase 3)
 3. STT 모델 크기 small vs medium — 정확도와 CPU 시간 (Phase 3)
 4. YouTube Music 제어 방식 Playwright vs 미디어 키 (Phase 5)
@@ -386,3 +389,4 @@ Phase 1 필수 테스트:
 | 버전 | 날짜 | 내용 |
 |---|---|---|
 | 0.1 | 2026-12-10 | 초안 |
+| 0.2 | 2026-12-10 | Phase 1 실측 반영: 기본 모델 확정(ADR-09), think 처리(ADR-10), §12 측정 대상 갱신 |

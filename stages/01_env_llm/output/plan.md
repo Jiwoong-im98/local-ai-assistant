@@ -42,8 +42,8 @@
 - 콘솔에서 생각 중일 때 "(생각 중…)" 표시 (`on_thinking` 콜백 추가).
 - Ctrl+C 대기 중 동작: 확인 질문 대신 "한 번 더 누르면 종료".
 
-## 기본 모델 변경 (사람 확정 대기)
+## 기본 모델 변경 (2026-12-10 사람 확정, TRD v0.2 ADR-09)
 
 - `app/config.py`, `.env.example`의 기본 `LLM_MODEL`을 `qwen3:4b` → `qwen3:4b-instruct-2507-q4_K_M`로 변경.
   근거: benchmark.md (thinking 전용 qwen3:4b는 응답 15~18초).
-- TRD §2 설정 표와 §12 측정 대상은 00_requirements 스테이지에서 갱신해야 한다 (이 스테이지는 TRD 수정 권한 없음).
+- TRD v0.2에 반영 완료 (§2, §12, ADR-09·10).

@@ -29,9 +29,9 @@ PRD·TRD(`stages/00_requirements/output/`)가 명세서보다 구체적인 기�
 
 | 번호 | 스테이지 | 완료 기준 | 상태 |
 |---|---|---|---|
-| 00 | requirements | PRD·TRD 작성, 사람 승인 | 완료 v0.1 |
-| 01 | env_llm | Ollama 모델과 Python에서 대화 + 성능 실측 | 완료 (기본 모델 확정 대기) |
-| 02 | conversation_db | 멀티턴 대화와 SQLite 기록 저장 | 미착수 |
+| 00 | requirements | PRD·TRD 작성, 사람 승인 | 완료 (TRD v0.2) |
+| 01 | env_llm | Ollama 모델과 Python에서 대화 + 성능 실측 | 완료 (기본 모델 qwen3:4b-instruct-2507) |
+| 02 | conversation_db | 멀티턴 대화와 SQLite 기록 저장 | 진행 중 |
 | 03 | voice | Push-to-Talk 음성 왕복 (VAD·STT·TTS) | 미착수 |
 | 04 | agent_tools | 검증된 Tool 호출 (Registry·스키마·권한) | 미착수 |
 | 05 | pc_control | 허용된 시스템·미디어 작업 수행 | 미착수 |

@@ -15,6 +15,7 @@ from PySide6.QtWidgets import (QApplication, QHBoxLayout, QLabel, QListWidget, Q
 
 from gui.approval_dialog import ApprovalDialog
 from gui.bridge import Bridge, PendingApproval
+from gui.character import NAME, CharacterPanel, app_icon
 from gui.chat_widget import ChatWidget
 from gui.settings_widget import SettingsWidget
 from gui.task_widget import TaskWidget
@@ -23,6 +24,25 @@ from llm.errors import AssistantError
 from llm.ollama_client import ChatResult
 
 log = logging.getLogger(__name__)
+
+THEME = """
+QMainWindow, QWidget#side, QTabWidget::pane { background:#fbf6ef; }
+QTabBar::tab { background:#f1e6d8; color:#6b4423; padding:6px 14px; border-top-left-radius:8px;
+               border-top-right-radius:8px; margin-right:2px; }
+QTabBar::tab:selected { background:#fffaf3; font-weight:bold; }
+QPushButton { background:#fffaf3; border:1px solid #e0cdb5; border-radius:8px; padding:5px 12px; color:#5a4632; }
+QPushButton:hover { background:#f5e9d9; }
+QPushButton:disabled { color:#bba98f; }
+QListWidget { background:#fffaf3; border:1px solid #eadbc8; border-radius:8px; }
+QListWidget::item:selected { background:#c9a27a; color:white; }
+QTextEdit, QPlainTextEdit { background:white; border:1px solid #e0cdb5; border-radius:8px; }
+QStatusBar { background:#f1e6d8; color:#6b4423; }
+"""
+
+# Tool 결과 → (표정, 고라의 말)
+TOOL_MOOD = {"success": ("cheer", "해냈어요!"), "unverified": ("curious", "했는데, 잘 됐는지 확인해 주세요."),
+             "denied": ("sad", "알겠어요, 안 할게요."), "cancelled": ("neutral", "그만둘게요."),
+             "timeout": ("surprised", "시간이 너무 오래 걸렸어요!")}
 
 TOOL_ICON = {"success": "✓", "unverified": "≈", "failed": "✗", "error": "✗", "timeout": "⏱",
              "unknown_tool": "⛔", "invalid_args": "⛔", "denied": "🚫", "cancelled": "–"}
@@ -59,14 +79,17 @@ class MainWindow(QMainWindow):
         self.tts_for_text = bool(getattr(cfg, "tts_for_text", False))
         self.recording = False
         self._pending_dialogs: list[ApprovalDialog] = []
-        self.setWindowTitle("로컬 AI 비서")
-        self.resize(1100, 760)
+        self.setWindowTitle(f"{NAME} · AI 음성 비서")
+        self.setWindowIcon(app_icon())
+        self.setStyleSheet(THEME)
+        self.resize(1180, 780)
 
         # ---- 위젯
         self.history = QListWidget()
         self.new_btn = QPushButton("+ 새 대화")
         self.del_btn = QPushButton("삭제")
         side = QWidget()
+        side.setObjectName("side")
         sl = QVBoxLayout(side)
         sl.setContentsMargins(0, 0, 0, 0)
         sl.addWidget(QLabel("대화 기록"))
@@ -78,10 +101,17 @@ class MainWindow(QMainWindow):
 
         self.chat = ChatWidget()
         self.voice_w = VoiceWidget()
+        self.character = CharacterPanel()
         chat_page = QWidget()
-        cl = QVBoxLayout(chat_page)
-        cl.addWidget(self.chat, 1)
-        cl.addWidget(self.voice_w)
+        page = QHBoxLayout(chat_page)
+        left = QVBoxLayout()
+        left.addWidget(self.chat, 1)
+        left.addWidget(self.voice_w)
+        page.addLayout(left, 1)
+        right = QVBoxLayout()
+        right.addWidget(self.character)
+        right.addStretch(1)
+        page.addLayout(right)
         self.tasks = TaskWidget()
         self.settings = SettingsWidget()
         self.tabs = QTabWidget()
@@ -93,7 +123,7 @@ class MainWindow(QMainWindow):
         split.addWidget(side)
         split.addWidget(self.tabs)
         split.setStretchFactor(1, 1)
-        split.setSizes([230, 870])
+        split.setSizes([220, 960])
         self.setCentralWidget(split)
 
         self.ai_state = QLabel("대기")
@@ -135,13 +165,14 @@ class MainWindow(QMainWindow):
         self.refresh_tasks()
         self.load_models()
         self._init_voice(preload_voice)
-        self.chat.view.add("안녕하세요! 무엇을 도와드릴까요? 🎙 버튼(또는 F9)을 누르고 말해도 돼요.", "info")
+        self.chat.view.add(f"안녕하세요, 저는 {NAME}예요! 글로 써도 되고, 🎙 버튼(또는 F9)을 누른 채 말해도 돼요.", "info")
         self.chat.focus_input()
 
     # ------------------------------------------------------------------ 상태
 
     def set_ai_state(self, text: str) -> None:
         self.ai_state.setText(text)
+        self.character.set_state(text.rstrip("…"))
 
     def _set_busy(self, busy: bool) -> None:
         self.chat.set_busy(busy)
@@ -154,6 +185,7 @@ class MainWindow(QMainWindow):
     def send_text(self, text: str) -> None:
         if self.bridge.busy:
             return
+        self.character.wake()
         self.chat.view.add(text, "user")
         self.chat.begin_reply()
         self._set_busy(True)
@@ -175,6 +207,8 @@ class MainWindow(QMainWindow):
     def _on_tool(self, out) -> None:
         self.chat.view.add(f"{TOOL_ICON.get(out.outcome.value, '?')} [{out.tool_name}] {out.message}", "tool")
         self.tasks.set_current(f"{out.tool_name} — {out.message}")
+        mood = TOOL_MOOD.get(out.outcome.value, ("sad", "앗, 잘 안 됐어요."))
+        self.character.flash(*mood)
 
     def _on_turn_finished(self, result, err) -> None:
         self._set_busy(False)
@@ -194,7 +228,13 @@ class MainWindow(QMainWindow):
             if timings and "first_audio_ms" in timings:
                 self.chat.view.add(f"인식 {timings.get('stt_ms', 0) / 1000:.1f}s · 첫 소리 "
                                    f"{timings['first_audio_ms'] / 1000:.1f}s", "info")
+        ch = self.character
+        recent = (ch.mood, ch.says.text()) if ch._flash_timer.isActive() else None  # 방금 Tool 결과 표정
         self.set_ai_state("대기")
+        if err is not None or self._unpack(result)[1] is not None:
+            ch.flash("sad", "앗, 문제가 생겼어요.", 4000)
+        elif recent:
+            ch.flash(*recent, 2500)
         self.refresh_history()
         self.refresh_tasks()
         self.chat.focus_input()
@@ -229,6 +269,7 @@ class MainWindow(QMainWindow):
         self.voice.on_state = lambda s: self.bridge.voice_state.emit(s.value)
         if preload:
             self.voice_w.set_state("준비 중")
+            self.character.set_state("준비 중")
             self.voice_info.setText("음성 모델 준비 중…")
             self.bridge.run_job("preload", self.voice.preload)
         else:
@@ -237,6 +278,7 @@ class MainWindow(QMainWindow):
     def start_recording(self) -> None:
         if self.voice is None or self.recording or self.bridge.busy:
             return
+        self.character.wake()
         try:
             self.voice.start_recording()
         except AssistantError as e:
@@ -270,6 +312,8 @@ class MainWindow(QMainWindow):
         self.voice_w.set_state(state)
         if state != "대기":
             self.set_ai_state(state)
+        elif not self.bridge.busy:
+            self.character.set_state("대기")
 
     # ------------------------------------------------------------------ 승인
 
@@ -278,6 +322,7 @@ class MainWindow(QMainWindow):
         self._pending_dialogs.append(dlg)
         dlg.finished.connect(lambda _r: self._pending_dialogs.remove(dlg) if dlg in self._pending_dialogs else None)
         self.tasks.set_current(f"승인 대기: {pending.request.summary}")
+        self.character.set_state("승인 대기", "이거 해도 될까요? 확인해 주세요.")
         dlg.open()
 
     # ------------------------------------------------------------------ 백그라운드 작업 결과
@@ -295,6 +340,7 @@ class MainWindow(QMainWindow):
             if err is not None:
                 self.voice_w.set_available(False, str(err))
                 self.voice_info.setText("음성 준비 실패")
+                self.character.set_state("사용 불가")
                 return
             info = result or {}
             stt, tts = info.get("stt", "?"), info.get("tts", "?")
@@ -302,6 +348,8 @@ class MainWindow(QMainWindow):
             self.voice_w.set_available(ok, str(stt))
             if ok:
                 self.voice_w.set_state("대기")
+                if not self.bridge.busy:
+                    self.character.set_state("대기", "준비 완료! 무엇을 도와드릴까요?")
             self.voice_info.setText(f"인식 {stt} · 합성 {tts}")
             self.settings.stt_label.setText(str(stt))
             try:

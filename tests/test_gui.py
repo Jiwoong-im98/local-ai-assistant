@@ -190,12 +190,14 @@ def test_approval_dialog_run(make):
     dlg = wait_dialog(win)
     assert dlg.summary.text() == "시험 파일 복사" and dlg.cancel_btn.isDefault()
     assert "승인 대기" in win.tasks.current.text()
+    assert win.character.mood == "curious"       # 고라가 물어보는 얼굴
     assert calls.log == []                       # 승인 전에는 실행 안 됨
     QTest.mouseClick(dlg.run_btn, Qt.MouseButton.LeftButton)
     assert wait_until(lambda: not win.bridge.busy, 5)
     assert calls.log == ["copied"]
     assert any(t.startswith("✓ [probe_copy]") for t in win.chat.view.texts("tool"))
     assert win.tasks.table.rowCount() == 1 and "완료" in win.tasks.table.item(0, 2).text()
+    assert win.character.mood == "cheer"         # 성공 표정이 잠깐 남음
 
 
 def test_approval_dialog_cancel_and_enter_key(make):
@@ -206,6 +208,7 @@ def test_approval_dialog_cancel_and_enter_key(make):
     assert wait_until(lambda: not win.bridge.busy, 5)
     assert calls.log == []
     assert any(t.startswith("🚫 [probe_copy]") for t in win.chat.view.texts("tool"))
+    assert win.character.mood == "sad"
 
 
 def test_approval_dialog_times_out(make):
@@ -351,3 +354,36 @@ def test_bridge_job_runs_off_main_thread(qapp):
     bridge.run_job("t", threading.get_ident)
     assert wait_until(lambda: bool(got), 3)
     assert got[0][0] == "t" and got[0][1] != main and got[0][2] is None
+
+
+# ------------------------------------------------------------------ 캐릭터 고라
+
+def test_character_assets_exist():
+    from gui.character import ASSETS, MOODS, STATE_MOOD
+    for mood in set(MOODS) | {m for m, _ in STATE_MOOD.values()} | {"hero", "app_icon"}:
+        assert (ASSETS / f"{mood}.png").is_file(), mood
+
+
+def test_character_follows_state(qapp):
+    from gui.character import CharacterPanel
+    c = CharacterPanel(size=80)
+    assert c.mood == "neutral" and c.face.pixmap() is not None and not c.face.pixmap().isNull()
+    for state, mood in [("녹음 중", "listening"), ("생각 중", "thinking"), ("말하는 중", "happy"), ("오류", "sad")]:
+        c.set_state(state)
+        assert c.mood == mood, state
+    c.set_state("대기")
+    c.flash("cheer", "해냈어요!", ms=50)
+    assert c.mood == "cheer" and c.says.text() == "해냈어요!"
+    assert wait_until(lambda: c.mood == "neutral", 2)   # 잠깐 뒤 기본 표정으로
+    c._doze()
+    assert c.mood == "sleepy"
+    c.wake()
+    assert c.mood == "neutral"
+
+
+def test_character_thinks_during_turn(make):
+    win, _, _ = make(FakeLLM(delay=0.4))
+    win.send_text("안녕")
+    assert win.character.mood == "thinking"
+    assert wait_until(lambda: not win.bridge.busy, 5)
+    assert win.character.mood == "neutral"

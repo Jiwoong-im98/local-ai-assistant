@@ -6,13 +6,15 @@ from PySide6.QtGui import QKeyEvent
 from PySide6.QtWidgets import (QFrame, QHBoxLayout, QLabel, QPlainTextEdit, QPushButton, QScrollArea,
                                QSizePolicy, QVBoxLayout, QWidget)
 
+# 고라 캐릭터 시트의 색 (크림·브라운·연두)
 STYLE = {
-    "user": ("#1f6feb", "white", Qt.AlignmentFlag.AlignRight),
-    "assistant": ("#f0f2f5", "#111", Qt.AlignmentFlag.AlignLeft),
-    "tool": ("#fff8e1", "#5d4200", Qt.AlignmentFlag.AlignLeft),
-    "error": ("#fdecea", "#8a1c13", Qt.AlignmentFlag.AlignLeft),
-    "info": ("transparent", "#666", Qt.AlignmentFlag.AlignHCenter),
+    "user": ("#9c6b3e", "white", Qt.AlignmentFlag.AlignRight),
+    "assistant": ("white", "#3e2f22", Qt.AlignmentFlag.AlignLeft),
+    "tool": ("#eef3e2", "#4e6b2e", Qt.AlignmentFlag.AlignLeft),
+    "error": ("#fbe4df", "#8a2c1c", Qt.AlignmentFlag.AlignLeft),
+    "info": ("transparent", "#9a8670", Qt.AlignmentFlag.AlignHCenter),
 }
+BORDER = {"assistant": "#eadbc8", "tool": "#d6e2bf", "error": "#f2c4b9"}
 
 
 class Bubble(QLabel):
@@ -26,12 +28,18 @@ class Bubble(QLabel):
         font = self.font()
         font.setPixelSize(12 if kind in ("tool", "info") else 14)  # 너비 계산과 같은 글꼴을 쓰도록 코드로 지정
         self.setFont(font)
-        self.setStyleSheet(f"background:{bg}; color:{fg}; border-radius:10px; padding:8px 12px;")
+        border = f"border:1px solid {BORDER[kind]};" if kind in BORDER else ""
+        self.setStyleSheet(f"background:{bg}; color:{fg}; border-radius:14px; padding:9px 13px; {border}")
         self.setSizePolicy(QSizePolicy.Policy.Preferred, QSizePolicy.Policy.Minimum)
-        self.setMaximumWidth(self.MAX_WIDTH)
+        self.limit = self.MAX_WIDTH
         self._fit()
 
     MAX_WIDTH = 620
+
+    def set_limit(self, width: int) -> None:
+        """대화 영역 너비에 맞춰 말풍선 최대 너비를 바꾼다 (가로 스크롤 방지)."""
+        self.limit = max(160, min(self.MAX_WIDTH, width))
+        self._fit()
 
     def setText(self, text: str) -> None:  # noqa: N802
         super().setText(text)
@@ -44,7 +52,8 @@ class Bubble(QLabel):
         """줄바꿈 QLabel은 너비를 아주 좁게 잡는 Qt 특성이 있어, 글 길이에 맞춰 최소 너비를 정한다."""
         fm = self.fontMetrics()
         longest = max((fm.horizontalAdvance(line) for line in (self.text() or " ").split("\n")), default=0)
-        self.setMinimumWidth(min(self.MAX_WIDTH, longest + 30))
+        self.setMaximumWidth(self.limit)
+        self.setMinimumWidth(min(self.limit, longest + 30))
 
 
 class ChatView(QScrollArea):
@@ -54,7 +63,10 @@ class ChatView(QScrollArea):
         super().__init__()
         self.setWidgetResizable(True)
         self.setFrameShape(QFrame.Shape.NoFrame)
+        self.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
         inner = QWidget()
+        inner.setObjectName("chatInner")
+        inner.setStyleSheet("#chatInner { background:#fffaf3; }")
         self._layout = QVBoxLayout(inner)
         self._layout.setSpacing(6)
         self._layout.addStretch(1)
@@ -68,6 +80,15 @@ class ChatView(QScrollArea):
         align = STYLE[kind][2]
         if align == Qt.AlignmentFlag.AlignRight:
             row.addStretch(1)
+        if kind == "assistant":
+            from gui.character import avatar
+            face = QLabel()
+            face.setPixmap(avatar(34))
+            face.setFixedSize(36, 36)
+            face.setAlignment(Qt.AlignmentFlag.AlignTop)
+            row.addWidget(face, 0, Qt.AlignmentFlag.AlignTop)
+        elif kind == "tool":
+            row.addSpacing(40)  # 아바타 자리만큼 들여쓰기
         row.addWidget(b)
         if align == Qt.AlignmentFlag.AlignLeft:
             row.addStretch(1)
@@ -76,7 +97,17 @@ class ChatView(QScrollArea):
             row.addStretch(1)
         self._layout.insertLayout(self._layout.count() - 1, row)
         self.bubbles.append(b)
+        b.set_limit(self._bubble_limit())
         return b
+
+    def _bubble_limit(self) -> int:
+        return int(self.viewport().width() * 0.78) - 50  # 아바타·여백 자리
+
+    def resizeEvent(self, e) -> None:  # noqa: N802
+        super().resizeEvent(e)
+        limit = self._bubble_limit()
+        for b in self.bubbles:
+            b.set_limit(limit)
 
     def clear(self) -> None:
         while self._layout.count() > 1:
@@ -101,7 +132,7 @@ class ChatInput(QPlainTextEdit):
 
     def __init__(self) -> None:
         super().__init__()
-        self.setPlaceholderText("메시지를 입력하고 Enter (줄바꿈은 Shift+Enter)")
+        self.setPlaceholderText("고라에게 말 걸기… Enter로 보내고, 줄바꿈은 Shift+Enter")
         self.setFixedHeight(64)
 
     def keyPressEvent(self, e: QKeyEvent) -> None:  # noqa: N802

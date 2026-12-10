@@ -7,8 +7,20 @@
 단계별 계약은 `stages/NN_*/CONTEXT.md`, 진행 상태는 `stages/NN_*/output/check.md`.
 
 ## 현재 상태
-Phase 4: 콘솔 텍스트·음성 대화 + SQLite 저장 + 검증된 Tool 호출 (등록·인자 검증·승인·이력).
-실제 Tool은 아직 현재 시각(`get_current_time`)뿐이고, PC 제어 Tool은 Phase 5에서 추가된다. GUI는 아직 없음.
+Phase 5: 콘솔 텍스트·음성 대화 + SQLite 저장 + 검증된 Tool 호출 + PC 제어
+(허용 프로그램 실행·종료, 볼륨·음소거, 미디어 키, 허용 폴더 파일 검색·복사·이동, 웹 페이지·YouTube Music 열기). GUI는 아직 없음.
+
+### 안전장치 (권한 단계)
+`.env`의 `PERMISSION_LEVEL`로 비서에게 줄 권한의 깊이를 정한다. 단계보다 깊은 도구는 아예 등록되지 않는다.
+
+| 단계 | 할 수 있는 일 |
+|---|---|
+| 0 조회만 | 시각·볼륨 확인, 허용 폴더 검색 |
+| 1 일상 제어 | + 허용 프로그램 실행, 볼륨, 미디어 키, 웹 페이지 열기 |
+| 2 파일·종료 (기본) | + 파일 복사·이동, 프로그램 창 닫기 — 매번 승인 |
+| 3 고위험 | 예약 (현재 해당 도구 없음) |
+
+어느 단계에서도: 임의 명령 실행 없음, 허용 목록 밖 프로그램 실행 없음, 시스템 폴더(Windows·Program Files·AppData 등) 접근 불가, 실행 파일(.exe·.bat·.ps1 등) 복사·이동 불가, 덮어쓰기·삭제 없음, 파일 탐색기 종료 불가, 강제 종료 없음. 상세: `stages/05_pc_control/output/tool-list.md`.
 음성: faster-whisper large-v3-turbo(GPU, 안 되면 CPU small) → LLM → Supertonic 3(안 되면 Windows Heami).
 
 ## 설치 (Windows)

@@ -18,7 +18,7 @@
 4. 실행 결과를 실제로 확인(프로세스 존재, 볼륨 값 등). 확인 불가면 "확인 불가"로 보고.
 
 ## Outputs
-- Code: tools/, security/, tests/, requirements.txt
+- Code: tools/, security/, tests/, requirements.txt, app/ (allowlist 설정 연결)
 - tool-list.md -> output/
 - check.md -> output/
 

@@ -1,14 +1,35 @@
 """사전 작성된 Python Tool 모음 (spec §6: LLM은 고르기만 하고 실행은 이 코드가 한다)."""
 from __future__ import annotations
 
+import logging
+
+from agent.schemas import ToolSpec
 from agent.tool_registry import ToolRegistry
+from security.allowlist import Allowlist
+from security.policy import DEFAULT_LEVEL, PermissionLevel, allowed
+
+log = logging.getLogger(__name__)
 
 
-def build_default_registry() -> ToolRegistry:
-    """기본 Tool 등록. Phase 5에서 PC 제어 Tool이 여기에 추가된다."""
-    from tools import system_tools
+def all_specs(allow: Allowlist | None = None, *, process_ops=None, volume_backend=None, media_sender=None,
+              url_opener=None) -> list[ToolSpec]:
+    """만들 수 있는 모든 Tool (권한 단계 필터 전). 백엔드는 테스트에서 가짜로 바꾼다."""
+    from tools import browser, file_manager, media, system, system_tools, volume
 
+    allow = allow if allow is not None else Allowlist.default()
+    return [*system_tools.SPECS, *system.make_specs(allow, process_ops), *volume.make_specs(volume_backend),
+            *media.make_specs(media_sender), *file_manager.make_specs(allow), *browser.make_specs(url_opener)]
+
+
+def build_default_registry(allow: Allowlist | None = None, level: PermissionLevel = DEFAULT_LEVEL,
+                           **backends) -> ToolRegistry:
+    """권한 단계 이하의 Tool만 등록한다. 더 깊은 Tool은 LLM에 보이지 않고 호출해도 '미등록'으로 거부된다."""
     registry = ToolRegistry()
-    for spec in system_tools.SPECS:
-        registry.register(spec)
+    skipped = []
+    for spec in all_specs(allow, **backends):
+        if allowed(spec.name, level):
+            registry.register(spec)
+        else:
+            skipped.append(spec.name)
+    log.info("권한 단계 %d(%s): 도구 %d개 등록, 제외 %s", level, level.label, len(registry), skipped)
     return registry

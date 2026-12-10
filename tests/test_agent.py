@@ -455,7 +455,10 @@ def _eval_registry(calls):
         query: str
         root: Literal["downloads", "documents", "desktop"]
 
-    reg = build_default_registry()
+    from tools import system_tools
+    reg = ToolRegistry()  # 실제 PC 제어 Tool 대신 실행해도 아무 일 없는 가짜로 분류만 측정
+    for spec in system_tools.SPECS:
+        reg.register(spec)
 
     def rec(name):
         return lambda a: calls.log.append((name, a.model_dump())) or ToolResult(True, True, "(시험) 완료")

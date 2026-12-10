@@ -12,3 +12,6 @@ numpy==2.4.6
 # GPU STT용 CUDA 런타임 DLL (CUDA Toolkit 설치 불필요). 없으면 CPU(small)로 자동 전환
 nvidia-cublas-cu12==12.9.2.10
 nvidia-cudnn-cu12==9.29.0.40
+# Phase 5 PC 제어 — 이유와 대안: stages/05_pc_control/output/tool-list.md
+pycaw==20260927                # 시스템 볼륨 (Windows Core Audio). 대안: comtypes로 COM 인터페이스 직접 작성
+comtypes==1.5.0

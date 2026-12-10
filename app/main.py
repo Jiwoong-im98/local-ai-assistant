@@ -350,8 +350,12 @@ class ConsoleChat:
             if agent is None:
                 print("도구 기능이 꺼져 있어요 (TOOLS_ENABLED).")
             else:
+                from security.policy import parse_level
+                lv = parse_level(self.cfg.permission_level)
+                print(f"권한 단계 {lv.value} ({lv.label}) — 바꾸려면 .env 의 PERMISSION_LEVEL (0~3)")
                 for spec in agent.registry.specs():
-                    print(f"  {spec.name:<20} 위험도 {spec.risk.label:<3} {spec.description}")
+                    appr = " 승인필요" if spec.risk.needs_approval else ""
+                    print(f"  {spec.name:<20} 위험도 {spec.risk.label}{appr:<5} {spec.description[:60]}")
         elif cmd == "history":
             agent = self.assistant.agent
             if agent is None or agent.router.history is None:
@@ -469,10 +473,13 @@ def build_assistant(cfg: Config, approver: "Callable[[ApprovalRequest], bool] | 
         from agent.agent import Agent
         from agent.tool_router import ToolRouter
         from database.task_history import TaskHistoryRepository
+        from security.allowlist import Allowlist
         from security.permission_manager import PermissionManager
+        from security.policy import parse_level
         from tools import build_default_registry
 
-        registry = build_default_registry()
+        extra = [Path(p.strip()) for p in cfg.extra_file_roots.split(";") if p.strip()]
+        registry = build_default_registry(Allowlist.default(extra), parse_level(cfg.permission_level))
         holder: dict[str, Assistant] = {}
         router = ToolRouter(registry, PermissionManager(approver, timeout_s=cfg.approval_timeout_s),
                             TaskHistoryRepository(db),

@@ -38,6 +38,9 @@ class Config:
     tools_enabled: bool = True
     approval_timeout_s: float = 60.0     # 승인 요청에 답이 없으면 자동 거부
     agent_max_rounds: int = 4
+    # PC 제어 (Phase 5) — 권한 단계: security/policy.py
+    permission_level: int = 2            # 0 조회만 / 1 일상 제어 / 2 파일·종료(승인) / 3 고위험(승인)
+    extra_file_roots: str = ""           # 문서·다운로드·바탕화면 외에 허용할 폴더 (; 로 구분)
 
 
 def parse_env_file(path: Path) -> dict[str, str]:

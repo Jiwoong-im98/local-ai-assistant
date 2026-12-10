@@ -288,7 +288,7 @@ LLM 응답 (Ollama tool calling: tools=[JSON Schema])
 
 - allowlist(`security/allowlist.py`): 프로그램 이름 → 절대 경로, 허용 파일 루트 목록. 사용자 설정에서 편집(Phase 7).
 - 경로 검증: `Path.resolve()` 후 허용 루트 하위인지 확인 (심볼릭 링크·`..` 우회 방지).
-- 구현 반영: 권한 단계 `PERMISSION_LEVEL` 0~3 (`security/policy.py`, ADR-18), 보호 폴더·실행 파일 확장자 차단, 종료는 WM_CLOSE, open_application은 창이 보여야 verified, 덮어쓰기·삭제 미지원. YouTube Music은 현재 검색 화면 열기 + 미디어 키 (방식 결정 대기).
+- 구현 반영: 권한 단계 `PERMISSION_LEVEL` 0~3 (`security/policy.py`, ADR-18), 보호 폴더·실행 파일 확장자 차단, 종료는 WM_CLOSE, open_application은 창이 보여야 verified, 덮어쓰기·삭제 미지원. YouTube Music은 검색 화면 열기 + 미디어 키 (ytmusicapi 실측 실패로 C 미채택).
 
 ## 8. GUI (Phase 6, 인터페이스 수준)
 
@@ -398,7 +398,7 @@ Phase 1 필수 테스트:
 1. ~~기본 모델~~ → ADR-09로 확정
 2. ~~한국어 TTS 엔진~~ → ADR-14 (음색은 사용자 청취 후 `TTS_VOICE`로 조정)
 3. ~~STT 모델 크기~~ → ADR-13
-4. YouTube Music 제어 방식 — 비교표 05 tool-list.md, 추천 ytmusicapi+기본 브라우저 (사람 결정 대기)
+4. YouTube Music 제어 방식 — C(ytmusicapi) 승인됐으나 실측 0/4로 미채택, A(검색 화면+미디어 키) 유지. 자동 재생은 B(Playwright) 재검토
 5. ~~2단계 JSON 방식 전환 여부~~ → ADR-16 (불필요)
 6. PTT 전역 단축키 구현 방식 — 콘솔은 `/v`+Enter로 확정, GUI 방식은 Phase 6
 

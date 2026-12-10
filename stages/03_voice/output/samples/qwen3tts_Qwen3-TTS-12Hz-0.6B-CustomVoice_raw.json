@@ -1,0 +1,224 @@
+{
+  "model": "Qwen/Qwen3-TTS-12Hz-0.6B-CustomVoice",
+  "llm": "qwen3:4b-instruct-2507-q4_K_M",
+  "vram_with_llm_mb": 3043.015625,
+  "vram_total_mb": 6144.0,
+  "load_s": 154.61707360000582,
+  "vram_after_load_mb": 5341.69140625,
+  "speakers": [
+    "aiden",
+    "dylan",
+    "eric",
+    "ono_anna",
+    "ryan",
+    "serena",
+    "sohee",
+    "uncle_fu",
+    "vivian"
+  ],
+  "languages": [
+    "auto",
+    "chinese",
+    "english",
+    "french",
+    "german",
+    "italian",
+    "japanese",
+    "korean",
+    "portuguese",
+    "russian",
+    "spanish"
+  ],
+  "voices_tested": [
+    "sohee",
+    "aiden"
+  ],
+  "lang": "korean",
+  "rows": [
+    {
+      "voice": "sohee",
+      "i": 0,
+      "synth_s": 7.861486900015734,
+      "audio_s": 2.88,
+      "rtf": 2.729682951394352,
+      "path": "C:\\big21\\local-ai-assistant\\stages\\03_voice\\output\\samples\\qwen3tts-Qwen3-TTS-12Hz-0.6B-CustomVoice_sohee_00.wav"
+    },
+    {
+      "voice": "sohee",
+      "i": 1,
+      "synth_s": 13.006352600001264,
+      "audio_s": 4.72,
+      "rtf": 2.7555831779663698,
+      "path": "C:\\big21\\local-ai-assistant\\stages\\03_voice\\output\\samples\\qwen3tts-Qwen3-TTS-12Hz-0.6B-CustomVoice_sohee_01.wav"
+    },
+    {
+      "voice": "sohee",
+      "i": 2,
+      "synth_s": 9.463386000017636,
+      "audio_s": 3.44,
+      "rtf": 2.750984302330708,
+      "path": "C:\\big21\\local-ai-assistant\\stages\\03_voice\\output\\samples\\qwen3tts-Qwen3-TTS-12Hz-0.6B-CustomVoice_sohee_02.wav"
+    },
+    {
+      "voice": "sohee",
+      "i": 3,
+      "synth_s": 15.42255199997453,
+      "audio_s": 5.6,
+      "rtf": 2.754027142852595,
+      "path": "C:\\big21\\local-ai-assistant\\stages\\03_voice\\output\\samples\\qwen3tts-Qwen3-TTS-12Hz-0.6B-CustomVoice_sohee_03.wav"
+    },
+    {
+      "voice": "sohee",
+      "i": 4,
+      "synth_s": 12.903494300029706,
+      "audio_s": 4.8,
+      "rtf": 2.6882279791728556,
+      "path": "C:\\big21\\local-ai-assistant\\stages\\03_voice\\output\\samples\\qwen3tts-Qwen3-TTS-12Hz-0.6B-CustomVoice_sohee_04.wav"
+    },
+    {
+      "voice": "sohee",
+      "i": 5,
+      "synth_s": 9.826948800007813,
+      "audio_s": 3.52,
+      "rtf": 2.7917468181840377,
+      "path": "C:\\big21\\local-ai-assistant\\stages\\03_voice\\output\\samples\\qwen3tts-Qwen3-TTS-12Hz-0.6B-CustomVoice_sohee_05.wav"
+    },
+    {
+      "voice": "sohee",
+      "i": 6,
+      "synth_s": 14.022344600001816,
+      "audio_s": 5.12,
+      "rtf": 2.7387391796878546,
+      "path": "C:\\big21\\local-ai-assistant\\stages\\03_voice\\output\\samples\\qwen3tts-Qwen3-TTS-12Hz-0.6B-CustomVoice_sohee_06.wav"
+    },
+    {
+      "voice": "sohee",
+      "i": 7,
+      "synth_s": 13.103639299981296,
+      "audio_s": 4.88,
+      "rtf": 2.6851719877010853,
+      "path": "C:\\big21\\local-ai-assistant\\stages\\03_voice\\output\\samples\\qwen3tts-Qwen3-TTS-12Hz-0.6B-CustomVoice_sohee_07.wav"
+    },
+    {
+      "voice": "sohee",
+      "i": 8,
+      "synth_s": 13.33568059996469,
+      "audio_s": 4.88,
+      "rtf": 2.732721434418994,
+      "path": "C:\\big21\\local-ai-assistant\\stages\\03_voice\\output\\samples\\qwen3tts-Qwen3-TTS-12Hz-0.6B-CustomVoice_sohee_08.wav"
+    },
+    {
+      "voice": "sohee",
+      "i": 9,
+      "synth_s": 7.869742900016718,
+      "audio_s": 2.88,
+      "rtf": 2.7325496180613604,
+      "path": "C:\\big21\\local-ai-assistant\\stages\\03_voice\\output\\samples\\qwen3tts-Qwen3-TTS-12Hz-0.6B-CustomVoice_sohee_09.wav"
+    },
+    {
+      "voice": "sohee",
+      "i": 10,
+      "synth_s": 42.73781279998366,
+      "audio_s": 15.84,
+      "rtf": 2.6980942424232106,
+      "path": "C:\\big21\\local-ai-assistant\\stages\\03_voice\\output\\samples\\qwen3tts-Qwen3-TTS-12Hz-0.6B-CustomVoice_sohee_10.wav"
+    },
+    {
+      "voice": "aiden",
+      "i": 0,
+      "synth_s": 8.10281459998805,
+      "audio_s": 2.96,
+      "rtf": 2.737437364860828,
+      "path": "C:\\big21\\local-ai-assistant\\stages\\03_voice\\output\\samples\\qwen3tts-Qwen3-TTS-12Hz-0.6B-CustomVoice_aiden_00.wav"
+    },
+    {
+      "voice": "aiden",
+      "i": 1,
+      "synth_s": 8.48942379996879,
+      "audio_s": 3.04,
+      "rtf": 2.792573618410786,
+      "path": "C:\\big21\\local-ai-assistant\\stages\\03_voice\\output\\samples\\qwen3tts-Qwen3-TTS-12Hz-0.6B-CustomVoice_aiden_01.wav"
+    },
+    {
+      "voice": "aiden",
+      "i": 2,
+      "synth_s": 6.0297252999735065,
+      "audio_s": 2.16,
+      "rtf": 2.791539490728475,
+      "path": "C:\\big21\\local-ai-assistant\\stages\\03_voice\\output\\samples\\qwen3tts-Qwen3-TTS-12Hz-0.6B-CustomVoice_aiden_02.wav"
+    },
+    {
+      "voice": "aiden",
+      "i": 3,
+      "synth_s": 8.77623090002453,
+      "audio_s": 3.2,
+      "rtf": 2.7425721562576655,
+      "path": "C:\\big21\\local-ai-assistant\\stages\\03_voice\\output\\samples\\qwen3tts-Qwen3-TTS-12Hz-0.6B-CustomVoice_aiden_03.wav"
+    },
+    {
+      "voice": "aiden",
+      "i": 4,
+      "synth_s": 8.645161399967037,
+      "audio_s": 3.2,
+      "rtf": 2.701612937489699,
+      "path": "C:\\big21\\local-ai-assistant\\stages\\03_voice\\output\\samples\\qwen3tts-Qwen3-TTS-12Hz-0.6B-CustomVoice_aiden_04.wav"
+    },
+    {
+      "voice": "aiden",
+      "i": 5,
+      "synth_s": 7.085759099980351,
+      "audio_s": 2.56,
+      "rtf": 2.7678746484298244,
+      "path": "C:\\big21\\local-ai-assistant\\stages\\03_voice\\output\\samples\\qwen3tts-Qwen3-TTS-12Hz-0.6B-CustomVoice_aiden_05.wav"
+    },
+    {
+      "voice": "aiden",
+      "i": 6,
+      "synth_s": 7.593462400021963,
+      "audio_s": 2.72,
+      "rtf": 2.791714117655133,
+      "path": "C:\\big21\\local-ai-assistant\\stages\\03_voice\\output\\samples\\qwen3tts-Qwen3-TTS-12Hz-0.6B-CustomVoice_aiden_06.wav"
+    },
+    {
+      "voice": "aiden",
+      "i": 7,
+      "synth_s": 10.591092700022273,
+      "audio_s": 3.84,
+      "rtf": 2.758097057297467,
+      "path": "C:\\big21\\local-ai-assistant\\stages\\03_voice\\output\\samples\\qwen3tts-Qwen3-TTS-12Hz-0.6B-CustomVoice_aiden_07.wav"
+    },
+    {
+      "voice": "aiden",
+      "i": 8,
+      "synth_s": 7.2224123000050895,
+      "audio_s": 2.56,
+      "rtf": 2.821254804689488,
+      "path": "C:\\big21\\local-ai-assistant\\stages\\03_voice\\output\\samples\\qwen3tts-Qwen3-TTS-12Hz-0.6B-CustomVoice_aiden_08.wav"
+    },
+    {
+      "voice": "aiden",
+      "i": 9,
+      "synth_s": 17.381006600044202,
+      "audio_s": 6.4,
+      "rtf": 2.7157822812569066,
+      "path": "C:\\big21\\local-ai-assistant\\stages\\03_voice\\output\\samples\\qwen3tts-Qwen3-TTS-12Hz-0.6B-CustomVoice_aiden_09.wav"
+    },
+    {
+      "voice": "aiden",
+      "i": 10,
+      "synth_s": 32.25081890000729,
+      "audio_s": 11.84,
+      "rtf": 2.7238867314195345,
+      "path": "C:\\big21\\local-ai-assistant\\stages\\03_voice\\output\\samples\\qwen3tts-Qwen3-TTS-12Hz-0.6B-CustomVoice_aiden_10.wav"
+    }
+  ],
+  "vram_peak_system_mb": 6059.69140625,
+  "torch_peak_alloc_mb": 2534.173828125,
+  "ollama_ps_after": [
+    {
+      "name": "qwen3:4b-instruct-2507-q4_K_M",
+      "size_vram": 2900078099,
+      "size": 2900078099
+    }
+  ]
+}

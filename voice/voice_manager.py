@@ -1,0 +1,216 @@
+"""음성 파이프라인 상태 관리 (TRD §5.1).
+
+IDLE ─녹음 시작─▶ RECORDING ─녹음 종료─▶ TRANSCRIBING ─▶ THINKING ─▶ SPEAKING ─▶ IDLE
+오류는 ERROR 상태를 거쳐 IDLE로 돌아온다. 한 번에 하나의 파이프라인만 실행한다.
+"""
+from __future__ import annotations
+
+import enum
+import logging
+import threading
+import time
+from dataclasses import dataclass, field
+from typing import Callable
+
+from llm.errors import AssistantError
+from llm.ollama_client import ChatResult
+from voice.audio import AudioClip, NoSpeechError, Transcript
+from voice.speaker import Speaker
+from voice.tts_engine import SentenceSplitter
+
+log = logging.getLogger(__name__)
+
+
+class VoiceState(str, enum.Enum):
+    IDLE = "대기"
+    RECORDING = "녹음 중"
+    TRANSCRIBING = "인식 중"
+    THINKING = "생각 중"
+    SPEAKING = "말하는 중"
+    ERROR = "오류"
+
+
+@dataclass
+class VoiceTurn:
+    """음성 한 턴의 결과와 구간별 시간(ms). 시간은 녹음 종료(=처리 시작) 기준."""
+
+    transcript: Transcript | None = None
+    reply: ChatResult | None = None
+    spoke_all: bool = False
+    timings: dict[str, float] = field(default_factory=dict)
+    error: AssistantError | None = None
+
+
+class VoiceManager:
+    def __init__(self, assistant, recorder, stt, tts, player, vad, *,
+                 on_state: Callable[[VoiceState], None] | None = None,
+                 llm_warmup: Callable[[], object] | None = None,
+                 min_audio_s: float = 0.3) -> None:
+        self.assistant = assistant
+        self.recorder = recorder
+        self.stt = stt
+        self.tts = tts
+        self.player = player
+        self.vad = vad
+        self.on_state = on_state
+        self.min_audio_s = min_audio_s
+        self.llm_warmup = llm_warmup
+        self.state = VoiceState.IDLE
+        self._busy = threading.Lock()
+        self.speaker = Speaker(tts, player, on_first_audio=lambda: self._set(VoiceState.SPEAKING))
+
+    def _set(self, state: VoiceState) -> None:
+        self.state = state
+        if self.on_state:
+            try:
+                self.on_state(state)
+            except Exception:  # noqa: BLE001 - UI 콜백 오류가 파이프라인을 멈추지 않게
+                log.exception("on_state 콜백 오류")
+
+    # ------------------------------------------------------------------ 준비
+
+    def preload(self) -> dict[str, str]:
+        """LLM·STT·TTS를 미리 준비한다 (첫 응답 지연 줄이기). 각 엔진의 상태를 돌려준다.
+
+        - LLM: 한 토큰만 생성해 모델을 메모리에 올린다 (콜드 로드 약 4초 실측).
+        - TTS: 짧은 문장을 한 번 합성해 ONNX 세션을 데운다.
+        """
+        info: dict[str, str] = {}
+        # 순서 중요: Whisper가 GPU에 올라온 직후 첫 LLM 호출이 2초 이상 느려지는 것을 실측 →
+        # STT를 먼저 올리고 LLM을 그다음에 데운다.
+        try:
+            info["stt"] = self.stt.load()
+        except AssistantError as e:
+            info["stt"] = f"실패: {e.user_message}"
+        if self.llm_warmup is not None:
+            try:
+                self.llm_warmup()
+                info["llm"] = "ok"
+            except AssistantError as e:
+                info["llm"] = f"실패: {e.user_message}"
+        try:
+            load = getattr(self.tts, "load", None)
+            if callable(load):
+                load()
+            self.tts.synthesize("네.")
+            info["tts"] = getattr(self.tts, "name", "?")
+        except AssistantError as e:
+            info["tts"] = f"실패: {e.user_message}"
+        return info
+
+    # ------------------------------------------------------------------ 녹음
+
+    def start_recording(self) -> None:
+        if not self._busy.acquire(blocking=False):
+            raise RuntimeError("음성 처리 중입니다")
+        try:
+            self.speaker.stop()  # 말하는 중이면 끊고 듣기
+            self.recorder.start()
+        except BaseException:
+            self._busy.release()
+            raise
+        self._set(VoiceState.RECORDING)
+
+    def stop_recording(self) -> AudioClip:
+        try:
+            return self.recorder.stop()
+        finally:
+            self._set(VoiceState.IDLE)
+            if self._busy.locked():
+                self._busy.release()
+
+    # ------------------------------------------------------------------ 처리
+
+    def process(self, clip: AudioClip, *, on_token: Callable[[str], None] | None = None,
+                on_transcript: Callable[[Transcript], None] | None = None,
+                cancel: threading.Event | None = None, speak: bool = True) -> VoiceTurn:
+        """녹음된 음성을 인식 → 응답 생성 → 말하기까지 처리한다. 오류는 VoiceTurn.error로 돌려준다."""
+        if not self._busy.acquire(blocking=False):
+            raise RuntimeError("음성 처리 중입니다")
+        turn = VoiceTurn()
+        t0 = time.perf_counter()
+        ms = lambda: (time.perf_counter() - t0) * 1000  # noqa: E731
+        try:
+            self._set(VoiceState.TRANSCRIBING)
+            if clip.duration_s < self.min_audio_s or not self.vad.has_speech(clip):
+                raise NoSpeechError(f"{clip.duration_s:.2f}s, 음성 구간 없음")
+            turn.timings["vad_ms"] = ms()
+            turn.transcript = self.stt.transcribe(clip)
+            turn.timings["stt_ms"] = ms()
+            if not turn.transcript.text:
+                raise NoSpeechError("인식 결과가 비어 있음")
+            if on_transcript:
+                on_transcript(turn.transcript)
+            if cancel is not None and cancel.is_set():
+                return turn
+            turn.reply, turn.spoke_all, turn.error = self._reply(turn.transcript.text, "voice", on_token,
+                                                                 cancel, speak, turn.timings, t0)
+            turn.timings["total_ms"] = ms()
+            return turn
+        except AssistantError as e:
+            self._set(VoiceState.ERROR)
+            turn.error = e
+            log.warning("음성 턴 오류: %s", e)
+            return turn
+        finally:
+            self._set(VoiceState.IDLE)
+            self._busy.release()
+
+    def speak_reply(self, text: str, *, on_token: Callable[[str], None] | None = None,
+                    cancel: threading.Event | None = None) -> VoiceTurn:
+        """텍스트 입력에 대한 응답을 생성하면서 말한다 (/tts on 일 때)."""
+        if not self._busy.acquire(blocking=False):
+            raise RuntimeError("음성 처리 중입니다")
+        turn = VoiceTurn()
+        t0 = time.perf_counter()
+        try:
+            turn.reply, turn.spoke_all, turn.error = self._reply(text, "text", on_token, cancel, True,
+                                                                 turn.timings, t0)
+            return turn
+        except AssistantError as e:
+            turn.error = e
+            return turn
+        finally:
+            self._set(VoiceState.IDLE)
+            self._busy.release()
+
+    def _reply(self, text, mode, on_token, cancel, speak, timings,
+               t0) -> tuple[ChatResult, bool, AssistantError | None]:
+        """응답 생성 + 문장 단위 말하기. 말하기 오류는 응답을 버리지 않고 세 번째 값으로 돌려준다."""
+        self._set(VoiceState.THINKING)
+        splitter = SentenceSplitter()
+        if speak:
+            self.speaker.begin()
+        first = {"token": True}
+
+        def token(t: str) -> None:
+            if first["token"]:
+                first["token"] = False
+                timings["llm_first_token_ms"] = (time.perf_counter() - t0) * 1000
+            if on_token:
+                on_token(t)
+            if speak:
+                for s in splitter.feed(t):
+                    self.speaker.say(s)
+
+        try:
+            result = self.assistant.send_text(text, on_token=token, cancel=cancel, input_mode=mode)
+        except BaseException:
+            if speak:
+                self.speaker.stop()
+            raise
+        timings["llm_done_ms"] = (time.perf_counter() - t0) * 1000
+        if not speak or result.cancelled:
+            if speak:
+                self.speaker.stop()
+            return result, False, None
+        for s in splitter.flush():
+            self.speaker.say(s)
+        # 첫 소리 시점은 Speaker가 기록 (말하기 스레드)
+        spoke_all = self.speaker.finish()
+        if self.speaker.first_audio_at is not None:
+            timings["first_audio_ms"] = (self.speaker.first_audio_at - t0) * 1000
+        return result, spoke_all, self.speaker.error
+
+    def stop_speaking(self) -> None:
+        self.speaker.stop()

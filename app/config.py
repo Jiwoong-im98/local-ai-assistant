@@ -21,6 +21,19 @@ class Config:
     history_max_turns: int = 10
     data_dir: Path = PROJECT_ROOT / "data"
     log_level: str = "INFO"
+    # 음성 (Phase 3, 03_voice/output/engine-selection.md)
+    voice_enabled: bool = True
+    voice_preload: bool = True           # 시작 시 STT·TTS 모델을 백그라운드로 미리 불러오기
+    stt_model: str = "large-v3-turbo"
+    stt_device: str = "auto"             # auto | cuda | cpu
+    stt_gpu_compute: str = "int8_float16"
+    stt_cpu_model: str = "small"         # GPU를 못 쓸 때
+    tts_engine: str = "supertonic"       # supertonic | sapi
+    tts_model: str = "supertonic-3"
+    tts_voice: str = "F1"                # F1~F5, M1~M5
+    tts_for_text: bool = False           # 텍스트 입력의 응답도 소리로 읽기
+    mic_device: str = ""                 # 비우면 Windows 기본 입력 장치
+    max_record_s: float = 30.0
 
 
 def parse_env_file(path: Path) -> dict[str, str]:

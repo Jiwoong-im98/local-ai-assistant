@@ -1,0 +1,865 @@
+{
+  "tts": [
+    {
+      "engine": "supertonic-3/F1",
+      "load_s": 1.487126599997282,
+      "rss_mb": 462.1953125,
+      "rows": [
+        {
+          "i": 0,
+          "synth_s": 1.0506310999626294,
+          "audio_s": 1.6718367346938776,
+          "rtf": 0.6284292468038188,
+          "path": "C:\\big21\\local-ai-assistant\\stages\\03_voice\\output\\samples\\supertonic-3_F1_00.wav"
+        },
+        {
+          "i": 1,
+          "synth_s": 1.2080788999446668,
+          "audio_s": 3.1346938775510202,
+          "rtf": 0.3853897532375565,
+          "path": "C:\\big21\\local-ai-assistant\\stages\\03_voice\\output\\samples\\supertonic-3_F1_01.wav"
+        },
+        {
+          "i": 2,
+          "synth_s": 0.9571261000237428,
+          "audio_s": 1.9504761904761905,
+          "rtf": 0.49071406495357905,
+          "path": "C:\\big21\\local-ai-assistant\\stages\\03_voice\\output\\samples\\supertonic-3_F1_02.wav"
+        },
+        {
+          "i": 3,
+          "synth_s": 1.4849129000212997,
+          "audio_s": 3.6919727891156464,
+          "rtf": 0.4022003911835404,
+          "path": "C:\\big21\\local-ai-assistant\\stages\\03_voice\\output\\samples\\supertonic-3_F1_03.wav"
+        },
+        {
+          "i": 4,
+          "synth_s": 1.5299168999772519,
+          "audio_s": 3.7616326530612243,
+          "rtf": 0.40671618977259844,
+          "path": "C:\\big21\\local-ai-assistant\\stages\\03_voice\\output\\samples\\supertonic-3_F1_04.wav"
+        },
+        {
+          "i": 5,
+          "synth_s": 0.7903505999711342,
+          "audio_s": 2.159455782312925,
+          "rtf": 0.3659952690138506,
+          "path": "C:\\big21\\local-ai-assistant\\stages\\03_voice\\output\\samples\\supertonic-3_F1_05.wav"
+        },
+        {
+          "i": 6,
+          "synth_s": 0.9925204000319354,
+          "audio_s": 3.3436734693877552,
+          "rtf": 0.29683532471658225,
+          "path": "C:\\big21\\local-ai-assistant\\stages\\03_voice\\output\\samples\\supertonic-3_F1_06.wav"
+        },
+        {
+          "i": 7,
+          "synth_s": 1.4881533000152558,
+          "audio_s": 4.040272108843538,
+          "rtf": 0.3683299688547996,
+          "path": "C:\\big21\\local-ai-assistant\\stages\\03_voice\\output\\samples\\supertonic-3_F1_07.wav"
+        },
+        {
+          "i": 8,
+          "synth_s": 0.8632038999930955,
+          "audio_s": 2.020136054421769,
+          "rtf": 0.42729988314582784,
+          "path": "C:\\big21\\local-ai-assistant\\stages\\03_voice\\output\\samples\\supertonic-3_F1_08.wav"
+        },
+        {
+          "i": 9,
+          "synth_s": 0.6797635999973863,
+          "audio_s": 1.811156462585034,
+          "rtf": 0.37532019681346074,
+          "path": "C:\\big21\\local-ai-assistant\\stages\\03_voice\\output\\samples\\supertonic-3_F1_09.wav"
+        },
+        {
+          "i": 10,
+          "synth_s": 3.047118499991484,
+          "audio_s": 13.165714285714285,
+          "rtf": 0.2314434624559504,
+          "path": "C:\\big21\\local-ai-assistant\\stages\\03_voice\\output\\samples\\supertonic-3_F1_10.wav"
+        }
+      ]
+    },
+    {
+      "engine": "supertonic-3/M1",
+      "load_s": 0.8991062000277452,
+      "rss_mb": 470.49609375,
+      "rows": [
+        {
+          "i": 0,
+          "synth_s": 0.5856845999951474,
+          "audio_s": 1.6718367346938776,
+          "rtf": 0.3503240405244412,
+          "path": "C:\\big21\\local-ai-assistant\\stages\\03_voice\\output\\samples\\supertonic-3_M1_00.wav"
+        },
+        {
+          "i": 1,
+          "synth_s": 0.8840057000052184,
+          "audio_s": 3.1346938775510202,
+          "rtf": 0.28200702669437305,
+          "path": "C:\\big21\\local-ai-assistant\\stages\\03_voice\\output\\samples\\supertonic-3_M1_01.wav"
+        },
+        {
+          "i": 2,
+          "synth_s": 0.6981281000189483,
+          "audio_s": 1.9504761904761905,
+          "rtf": 0.35792700440424596,
+          "path": "C:\\big21\\local-ai-assistant\\stages\\03_voice\\output\\samples\\supertonic-3_M1_02.wav"
+        },
+        {
+          "i": 3,
+          "synth_s": 1.1485840000095777,
+          "audio_s": 3.6919727891156464,
+          "rtf": 0.311103051299764,
+          "path": "C:\\big21\\local-ai-assistant\\stages\\03_voice\\output\\samples\\supertonic-3_M1_03.wav"
+        },
+        {
+          "i": 4,
+          "synth_s": 1.136759799963329,
+          "audio_s": 3.7616326530612243,
+          "rtf": 0.30219851453018187,
+          "path": "C:\\big21\\local-ai-assistant\\stages\\03_voice\\output\\samples\\supertonic-3_M1_04.wav"
+        },
+        {
+          "i": 5,
+          "synth_s": 0.6661203000112437,
+          "audio_s": 2.159455782312925,
+          "rtf": 0.3084667467920011,
+          "path": "C:\\big21\\local-ai-assistant\\stages\\03_voice\\output\\samples\\supertonic-3_M1_05.wav"
+        },
+        {
+          "i": 6,
+          "synth_s": 0.9218404000275768,
+          "audio_s": 3.3436734693877552,
+          "rtf": 0.2756968969809037,
+          "path": "C:\\big21\\local-ai-assistant\\stages\\03_voice\\output\\samples\\supertonic-3_M1_06.wav"
+        },
+        {
+          "i": 7,
+          "synth_s": 1.163662800041493,
+          "audio_s": 4.040272108843538,
+          "rtf": 0.28801594761264054,
+          "path": "C:\\big21\\local-ai-assistant\\stages\\03_voice\\output\\samples\\supertonic-3_M1_07.wav"
+        },
+        {
+          "i": 8,
+          "synth_s": 0.6708645999897271,
+          "audio_s": 2.020136054421769,
+          "rtf": 0.3320888207115096,
+          "path": "C:\\big21\\local-ai-assistant\\stages\\03_voice\\output\\samples\\supertonic-3_M1_08.wav"
+        },
+        {
+          "i": 9,
+          "synth_s": 0.6309421000187285,
+          "audio_s": 1.811156462585034,
+          "rtf": 0.348364215379932,
+          "path": "C:\\big21\\local-ai-assistant\\stages\\03_voice\\output\\samples\\supertonic-3_M1_09.wav"
+        },
+        {
+          "i": 10,
+          "synth_s": 3.204660099989269,
+          "audio_s": 13.165714285714285,
+          "rtf": 0.24340951280300438,
+          "path": "C:\\big21\\local-ai-assistant\\stages\\03_voice\\output\\samples\\supertonic-3_M1_10.wav"
+        }
+      ]
+    },
+    {
+      "engine": "supertonic-2/F1",
+      "load_s": 0.7326468999963254,
+      "rss_mb": 340.8984375,
+      "rows": [
+        {
+          "i": 0,
+          "synth_s": 0.2518234000308439,
+          "audio_s": 1.8808163265306121,
+          "rtf": 0.13389047961709366,
+          "path": "C:\\big21\\local-ai-assistant\\stages\\03_voice\\output\\samples\\supertonic-2_F1_00.wav"
+        },
+        {
+          "i": 1,
+          "synth_s": 0.3382590999826789,
+          "audio_s": 3.1346938775510202,
+          "rtf": 0.10790817642676606,
+          "path": "C:\\big21\\local-ai-assistant\\stages\\03_voice\\output\\samples\\supertonic-2_F1_01.wav"
+        },
+        {
+          "i": 2,
+          "synth_s": 0.26385880005545914,
+          "audio_s": 2.159455782312925,
+          "rtf": 0.12218763737447233,
+          "path": "C:\\big21\\local-ai-assistant\\stages\\03_voice\\output\\samples\\supertonic-2_F1_02.wav"
+        },
+        {
+          "i": 3,
+          "synth_s": 0.3356616999953985,
+          "audio_s": 3.4829931972789114,
+          "rtf": 0.09637162089711637,
+          "path": "C:\\big21\\local-ai-assistant\\stages\\03_voice\\output\\samples\\supertonic-2_F1_03.wav"
+        },
+        {
+          "i": 4,
+          "synth_s": 0.37543580000055954,
+          "audio_s": 3.5526530612244898,
+          "rtf": 0.10567758616743692,
+          "path": "C:\\big21\\local-ai-assistant\\stages\\03_voice\\output\\samples\\supertonic-2_F1_04.wav"
+        },
+        {
+          "i": 5,
+          "synth_s": 0.2806867000181228,
+          "audio_s": 2.36843537414966,
+          "rtf": 0.11851144560737606,
+          "path": "C:\\big21\\local-ai-assistant\\stages\\03_voice\\output\\samples\\supertonic-2_F1_05.wav"
+        },
+        {
+          "i": 6,
+          "synth_s": 0.30944739998085424,
+          "audio_s": 3.3436734693877552,
+          "rtf": 0.09254713500403966,
+          "path": "C:\\big21\\local-ai-assistant\\stages\\03_voice\\output\\samples\\supertonic-2_F1_06.wav"
+        },
+        {
+          "i": 7,
+          "synth_s": 0.3713385000010021,
+          "audio_s": 3.8312925170068026,
+          "rtf": 0.09692251331702292,
+          "path": "C:\\big21\\local-ai-assistant\\stages\\03_voice\\output\\samples\\supertonic-2_F1_07.wav"
+        },
+        {
+          "i": 8,
+          "synth_s": 0.264433000003919,
+          "audio_s": 2.089795918367347,
+          "rtf": 0.1265353222675003,
+          "path": "C:\\big21\\local-ai-assistant\\stages\\03_voice\\output\\samples\\supertonic-2_F1_08.wav"
+        },
+        {
+          "i": 9,
+          "synth_s": 0.2588998999563046,
+          "audio_s": 2.020136054421769,
+          "rtf": 0.12815963528278815,
+          "path": "C:\\big21\\local-ai-assistant\\stages\\03_voice\\output\\samples\\supertonic-2_F1_09.wav"
+        },
+        {
+          "i": 10,
+          "synth_s": 0.7997508000116795,
+          "audio_s": 13.235374149659863,
+          "rtf": 0.060425250617658764,
+          "path": "C:\\big21\\local-ai-assistant\\stages\\03_voice\\output\\samples\\supertonic-2_F1_10.wav"
+        }
+      ]
+    },
+    {
+      "engine": "sapi/Heami",
+      "load_s": 0.6164111999874242,
+      "rss_mb": null,
+      "rows": [
+        {
+          "i": 0,
+          "synth_s": 0.0496096,
+          "audio_s": 1.9043083900226758,
+          "rtf": 0.026051242676827815,
+          "path": "C:\\big21\\local-ai-assistant\\stages\\03_voice\\output\\samples\\sapi_heami_00.wav"
+        },
+        {
+          "i": 1,
+          "synth_s": 0.0370473,
+          "audio_s": 3.2439455782312927,
+          "rtf": 0.011420444365222496,
+          "path": "C:\\big21\\local-ai-assistant\\stages\\03_voice\\output\\samples\\sapi_heami_01.wav"
+        },
+        {
+          "i": 2,
+          "synth_s": 0.016843,
+          "audio_s": 2.2091609977324262,
+          "rtf": 0.007624161397602234,
+          "path": "C:\\big21\\local-ai-assistant\\stages\\03_voice\\output\\samples\\sapi_heami_02.wav"
+        },
+        {
+          "i": 3,
+          "synth_s": 0.0194922,
+          "audio_s": 3.743854875283447,
+          "rtf": 0.005206451812191104,
+          "path": "C:\\big21\\local-ai-assistant\\stages\\03_voice\\output\\samples\\sapi_heami_03.wav"
+        },
+        {
+          "i": 4,
+          "synth_s": 0.0149968,
+          "audio_s": 3.803764172335601,
+          "rtf": 0.0039426208672636,
+          "path": "C:\\big21\\local-ai-assistant\\stages\\03_voice\\output\\samples\\sapi_heami_04.wav"
+        },
+        {
+          "i": 5,
+          "synth_s": 0.0105942,
+          "audio_s": 2.559047619047619,
+          "rtf": 0.004139899516189058,
+          "path": "C:\\big21\\local-ai-assistant\\stages\\03_voice\\output\\samples\\sapi_heami_05.wav"
+        },
+        {
+          "i": 6,
+          "synth_s": 0.0136492,
+          "audio_s": 3.6890249433106574,
+          "rtf": 0.003699947875047638,
+          "path": "C:\\big21\\local-ai-assistant\\stages\\03_voice\\output\\samples\\sapi_heami_06.wav"
+        },
+        {
+          "i": 7,
+          "synth_s": 0.0131867,
+          "audio_s": 4.063809523809524,
+          "rtf": 0.0032449109444574646,
+          "path": "C:\\big21\\local-ai-assistant\\stages\\03_voice\\output\\samples\\sapi_heami_07.wav"
+        },
+        {
+          "i": 8,
+          "synth_s": 0.0061167,
+          "audio_s": 2.3391836734693876,
+          "rtf": 0.0026148865817483863,
+          "path": "C:\\big21\\local-ai-assistant\\stages\\03_voice\\output\\samples\\sapi_heami_08.wav"
+        },
+        {
+          "i": 9,
+          "synth_s": 0.0070284,
+          "audio_s": 2.3291609977324264,
+          "rtf": 0.003017567272868881,
+          "path": "C:\\big21\\local-ai-assistant\\stages\\03_voice\\output\\samples\\sapi_heami_09.wav"
+        },
+        {
+          "i": 10,
+          "synth_s": 0.0340565,
+          "audio_s": 14.191927437641723,
+          "rtf": 0.002399709281888717,
+          "path": "C:\\big21\\local-ai-assistant\\stages\\03_voice\\output\\samples\\sapi_heami_10.wav"
+        }
+      ]
+    }
+  ],
+  "stt": [
+    {
+      "model": "small",
+      "device": "cpu",
+      "compute": "int8",
+      "load_s": 1.8296771000023,
+      "rss_delta_mb": 393.2265625,
+      "sets": {
+        "supertonic-3/F1": [
+          {
+            "i": 0,
+            "text": "메모장 열어줘.",
+            "ref": "메모장 열어 줘.",
+            "cer": 0.0,
+            "stt_s": 1.3863450000062585,
+            "audio_s": 1.6718367346938776
+          },
+          {
+            "i": 1,
+            "text": "유튜브 뮤직에서 IU 노래 틀어줘.",
+            "ref": "유튜브 뮤직에서 아이유 노래 틀어 줘.",
+            "cer": 0.2,
+            "stt_s": 1.520967999997083,
+            "audio_s": 3.1346938775510202
+          },
+          {
+            "i": 2,
+            "text": "다음 곡으로 넘겨줘.",
+            "ref": "다음 곡으로 넘겨 줘.",
+            "cer": 0.0,
+            "stt_s": 1.4603068999713287,
+            "audio_s": 1.9504761904761905
+          },
+          {
+            "i": 3,
+            "text": "오늘 할 일을 정리하는 좋은 방법을 알려줘.",
+            "ref": "오늘 할 일을 정리하는 좋은 방법을 알려 줘.",
+            "cer": 0.0,
+            "stt_s": 1.5083201000234112,
+            "audio_s": 3.6919727891156464
+          },
+          {
+            "i": 4,
+            "text": "다운로드 폴더에 있는 압축 파일을 찾아줘.",
+            "ref": "다운로드 폴더에 있는 압축 파일을 찾아 줘.",
+            "cer": 0.0,
+            "stt_s": 1.5549192000180483,
+            "audio_s": 3.7616326530612243
+          },
+          {
+            "i": 5,
+            "text": "소리를 조금만 줄여줄래?",
+            "ref": "소리를 조금만 줄여 줄래?",
+            "cer": 0.0,
+            "stt_s": 1.4649505999987014,
+            "audio_s": 2.159455782312925
+          },
+          {
+            "i": 6,
+            "text": "파이선에서 리스트와 튜플의 차이가 뭐야?",
+            "ref": "파이썬에서 리스트와 튜플의 차이가 뭐야?",
+            "cer": 0.058823529411764705,
+            "stt_s": 1.5078404999803752,
+            "audio_s": 3.3436734693877552
+          },
+          {
+            "i": 7,
+            "text": "내일 아침 7시에 일어나려면 언제 자야 할까?",
+            "ref": "내일 아침 일곱 시에 일어나려면 언제 자야 할까?",
+            "cer": 0.10526315789473684,
+            "stt_s": 1.503998500003945,
+            "audio_s": 4.040272108843538
+          },
+          {
+            "i": 8,
+            "text": "음악 잠깐 멈춰줘",
+            "ref": "음악 잠깐 멈춰 줘.",
+            "cer": 0.0,
+            "stt_s": 1.4456788000534289,
+            "audio_s": 2.020136054421769
+          },
+          {
+            "i": 9,
+            "text": "계산기 좀 켜줄래?",
+            "ref": "계산기 좀 켜 줄래?",
+            "cer": 0.0,
+            "stt_s": 1.4601419999962673,
+            "audio_s": 1.811156462585034
+          }
+        ],
+        "sapi/Heami": [
+          {
+            "i": 0,
+            "text": "메모짱 열어줘",
+            "ref": "메모장 열어 줘.",
+            "cer": 0.16666666666666666,
+            "stt_s": 1.4261753000319004,
+            "audio_s": 1.9043083900226758
+          },
+          {
+            "i": 1,
+            "text": "유튜브 뮤직에서 IU 노래 들어줘.",
+            "ref": "유튜브 뮤직에서 아이유 노래 틀어 줘.",
+            "cer": 0.26666666666666666,
+            "stt_s": 1.4910160000436008,
+            "audio_s": 3.2439455782312927
+          },
+          {
+            "i": 2,
+            "text": "다음 곡으로 넘겨져.",
+            "ref": "다음 곡으로 넘겨 줘.",
+            "cer": 0.125,
+            "stt_s": 1.4191053999820724,
+            "audio_s": 2.2091609977324262
+          },
+          {
+            "i": 3,
+            "text": "오늘 할 일을 정리하는 좋은 방법을 알려줘",
+            "ref": "오늘 할 일을 정리하는 좋은 방법을 알려 줘.",
+            "cer": 0.0,
+            "stt_s": 1.5053941000369377,
+            "audio_s": 3.743854875283447
+          },
+          {
+            "i": 4,
+            "text": "다운로드 폴더에 있는 압축 파일을 찾아줘",
+            "ref": "다운로드 폴더에 있는 압축 파일을 찾아 줘.",
+            "cer": 0.0,
+            "stt_s": 1.5032334999996237,
+            "audio_s": 3.803764172335601
+          },
+          {
+            "i": 5,
+            "text": "소리를 조금만 줄여줄래",
+            "ref": "소리를 조금만 줄여 줄래?",
+            "cer": 0.0,
+            "stt_s": 1.4716287999763153,
+            "audio_s": 2.559047619047619
+          },
+          {
+            "i": 6,
+            "text": "파이선에서 리스트와 투플의 차이가 뭐야?",
+            "ref": "파이썬에서 리스트와 튜플의 차이가 뭐야?",
+            "cer": 0.11764705882352941,
+            "stt_s": 1.5110831999918446,
+            "audio_s": 3.6890249433106574
+          },
+          {
+            "i": 7,
+            "text": "내일 아침 7시에 일어나려면 언제 자야 할까?",
+            "ref": "내일 아침 일곱 시에 일어나려면 언제 자야 할까?",
+            "cer": 0.10526315789473684,
+            "stt_s": 1.5206122999661602,
+            "audio_s": 4.063809523809524
+          },
+          {
+            "i": 8,
+            "text": "음악 잠깐 멈춰줘",
+            "ref": "음악 잠깐 멈춰 줘.",
+            "cer": 0.0,
+            "stt_s": 1.445690199965611,
+            "audio_s": 2.3391836734693876
+          },
+          {
+            "i": 9,
+            "text": "계산기 좀 켜줄래",
+            "ref": "계산기 좀 켜 줄래?",
+            "cer": 0.0,
+            "stt_s": 1.447505899996031,
+            "audio_s": 2.3291609977324264
+          }
+        ]
+      }
+    },
+    {
+      "model": "medium",
+      "device": "cpu",
+      "compute": "int8",
+      "load_s": 4.202350099978503,
+      "rss_delta_mb": 923.83984375,
+      "sets": {
+        "supertonic-3/F1": [
+          {
+            "i": 0,
+            "text": "메모장 열어줘",
+            "ref": "메모장 열어 줘.",
+            "cer": 0.0,
+            "stt_s": 3.776988200028427,
+            "audio_s": 1.6718367346938776
+          },
+          {
+            "i": 1,
+            "text": "유튜브 뮤직에서 아이유 노래 틀어줘",
+            "ref": "유튜브 뮤직에서 아이유 노래 틀어 줘.",
+            "cer": 0.0,
+            "stt_s": 3.8700825999840163,
+            "audio_s": 3.1346938775510202
+          },
+          {
+            "i": 2,
+            "text": "다음 곡으로 넘겨줘",
+            "ref": "다음 곡으로 넘겨 줘.",
+            "cer": 0.0,
+            "stt_s": 3.71924319997197,
+            "audio_s": 1.9504761904761905
+          },
+          {
+            "i": 3,
+            "text": "오늘 할 일을 정리하는 좋은 방법을 알려줘",
+            "ref": "오늘 할 일을 정리하는 좋은 방법을 알려 줘.",
+            "cer": 0.0,
+            "stt_s": 3.8264026999822818,
+            "audio_s": 3.6919727891156464
+          },
+          {
+            "i": 4,
+            "text": "다운로드 폴더에 있는 압축 파일을 찾아줘.",
+            "ref": "다운로드 폴더에 있는 압축 파일을 찾아 줘.",
+            "cer": 0.0,
+            "stt_s": 4.049907600041479,
+            "audio_s": 3.7616326530612243
+          },
+          {
+            "i": 5,
+            "text": "소리를 조금만 줄여줄래?",
+            "ref": "소리를 조금만 줄여 줄래?",
+            "cer": 0.0,
+            "stt_s": 3.9331875000498258,
+            "audio_s": 2.159455782312925
+          },
+          {
+            "i": 6,
+            "text": "파이선에서 리스트와 튜플의 차이가 뭐야?",
+            "ref": "파이썬에서 리스트와 튜플의 차이가 뭐야?",
+            "cer": 0.058823529411764705,
+            "stt_s": 3.9184713999857195,
+            "audio_s": 3.3436734693877552
+          },
+          {
+            "i": 7,
+            "text": "내일 아침 7시에 일어나려면 언제 자야 할까?",
+            "ref": "내일 아침 일곱 시에 일어나려면 언제 자야 할까?",
+            "cer": 0.10526315789473684,
+            "stt_s": 3.842683599970769,
+            "audio_s": 4.040272108843538
+          },
+          {
+            "i": 8,
+            "text": "음악 잠깐 멈춰줘",
+            "ref": "음악 잠깐 멈춰 줘.",
+            "cer": 0.0,
+            "stt_s": 3.6875209000427276,
+            "audio_s": 2.020136054421769
+          },
+          {
+            "i": 9,
+            "text": "계산기 좀 켜줄래?",
+            "ref": "계산기 좀 켜 줄래?",
+            "cer": 0.0,
+            "stt_s": 3.763637199997902,
+            "audio_s": 1.811156462585034
+          }
+        ],
+        "sapi/Heami": [
+          {
+            "i": 0,
+            "text": "메모장 열어줘",
+            "ref": "메모장 열어 줘.",
+            "cer": 0.0,
+            "stt_s": 3.744834200013429,
+            "audio_s": 1.9043083900226758
+          },
+          {
+            "i": 1,
+            "text": "유튜브 뮤직에서 아이유 노래 틀어줘",
+            "ref": "유튜브 뮤직에서 아이유 노래 틀어 줘.",
+            "cer": 0.0,
+            "stt_s": 3.867816700018011,
+            "audio_s": 3.2439455782312927
+          },
+          {
+            "i": 2,
+            "text": "다음 곡으로 넘겨줘",
+            "ref": "다음 곡으로 넘겨 줘.",
+            "cer": 0.0,
+            "stt_s": 3.6876935999607667,
+            "audio_s": 2.2091609977324262
+          },
+          {
+            "i": 3,
+            "text": "오늘 할 일을 정리하는 좋은 방법을 알려줘",
+            "ref": "오늘 할 일을 정리하는 좋은 방법을 알려 줘.",
+            "cer": 0.0,
+            "stt_s": 3.7825382000301033,
+            "audio_s": 3.743854875283447
+          },
+          {
+            "i": 4,
+            "text": "다운로드 폴더에 있는 압축 파일을 찾아줘.",
+            "ref": "다운로드 폴더에 있는 압축 파일을 찾아 줘.",
+            "cer": 0.0,
+            "stt_s": 3.950657500012312,
+            "audio_s": 3.803764172335601
+          },
+          {
+            "i": 5,
+            "text": "소리를 조금만 줄여줄래",
+            "ref": "소리를 조금만 줄여 줄래?",
+            "cer": 0.0,
+            "stt_s": 3.773536900000181,
+            "audio_s": 2.559047619047619
+          },
+          {
+            "i": 6,
+            "text": "파이선에서 리스트와 두플의 차이가 뭐야?",
+            "ref": "파이썬에서 리스트와 튜플의 차이가 뭐야?",
+            "cer": 0.11764705882352941,
+            "stt_s": 3.8516402000095695,
+            "audio_s": 3.6890249433106574
+          },
+          {
+            "i": 7,
+            "text": "내일 아침 7시에 일어나려면 언제 자야 할까?",
+            "ref": "내일 아침 일곱 시에 일어나려면 언제 자야 할까?",
+            "cer": 0.10526315789473684,
+            "stt_s": 3.871853399963584,
+            "audio_s": 4.063809523809524
+          },
+          {
+            "i": 8,
+            "text": "음악 잠깐 멈춰줘",
+            "ref": "음악 잠깐 멈춰 줘.",
+            "cer": 0.0,
+            "stt_s": 3.656192199967336,
+            "audio_s": 2.3391836734693876
+          },
+          {
+            "i": 9,
+            "text": "계산기 좀 켜줄래?",
+            "ref": "계산기 좀 켜 줄래?",
+            "cer": 0.0,
+            "stt_s": 3.769388800021261,
+            "audio_s": 2.3291609977324264
+          }
+        ]
+      }
+    },
+    {
+      "model": "large-v3-turbo",
+      "device": "cpu",
+      "compute": "int8",
+      "load_s": 4.336016700020991,
+      "rss_delta_mb": 978.98828125,
+      "sets": {
+        "supertonic-3/F1": [
+          {
+            "i": 0,
+            "text": "메모장 열어줘",
+            "ref": "메모장 열어 줘.",
+            "cer": 0.0,
+            "stt_s": 5.78767119999975,
+            "audio_s": 1.6718367346938776
+          },
+          {
+            "i": 1,
+            "text": "유튜브 뮤직에서 아이유 노래 틀어줘",
+            "ref": "유튜브 뮤직에서 아이유 노래 틀어 줘.",
+            "cer": 0.0,
+            "stt_s": 5.754346799978521,
+            "audio_s": 3.1346938775510202
+          },
+          {
+            "i": 2,
+            "text": "다음 곡으로 넘겨줘.",
+            "ref": "다음 곡으로 넘겨 줘.",
+            "cer": 0.0,
+            "stt_s": 5.704425300005823,
+            "audio_s": 1.9504761904761905
+          },
+          {
+            "i": 3,
+            "text": "오늘 할 일을 정리하는 좋은 방법을 알려줘.",
+            "ref": "오늘 할 일을 정리하는 좋은 방법을 알려 줘.",
+            "cer": 0.0,
+            "stt_s": 5.781528000021353,
+            "audio_s": 3.6919727891156464
+          },
+          {
+            "i": 4,
+            "text": "다운로드 폴더에 있는 압축 파일을 찾아줘.",
+            "ref": "다운로드 폴더에 있는 압축 파일을 찾아 줘.",
+            "cer": 0.0,
+            "stt_s": 5.775032799982,
+            "audio_s": 3.7616326530612243
+          },
+          {
+            "i": 5,
+            "text": "소리를 조금만 줄여줄래?",
+            "ref": "소리를 조금만 줄여 줄래?",
+            "cer": 0.0,
+            "stt_s": 5.6977884999942034,
+            "audio_s": 2.159455782312925
+          },
+          {
+            "i": 6,
+            "text": "파이썬에서 리스트와 튜플의 차이가 뭐야?",
+            "ref": "파이썬에서 리스트와 튜플의 차이가 뭐야?",
+            "cer": 0.0,
+            "stt_s": 5.726904299983289,
+            "audio_s": 3.3436734693877552
+          },
+          {
+            "i": 7,
+            "text": "내일 아침 7시에 일어나려면 언제 자야 할까?",
+            "ref": "내일 아침 일곱 시에 일어나려면 언제 자야 할까?",
+            "cer": 0.10526315789473684,
+            "stt_s": 5.757724299968686,
+            "audio_s": 4.040272108843538
+          },
+          {
+            "i": 8,
+            "text": "음악 잠깐 멈춰줘.",
+            "ref": "음악 잠깐 멈춰 줘.",
+            "cer": 0.0,
+            "stt_s": 5.7330598999978974,
+            "audio_s": 2.020136054421769
+          },
+          {
+            "i": 9,
+            "text": "계산기 좀 켜줄래?",
+            "ref": "계산기 좀 켜 줄래?",
+            "cer": 0.0,
+            "stt_s": 5.766383100009989,
+            "audio_s": 1.811156462585034
+          }
+        ],
+        "sapi/Heami": [
+          {
+            "i": 0,
+            "text": "메모장 열어줘",
+            "ref": "메모장 열어 줘.",
+            "cer": 0.0,
+            "stt_s": 5.787580900010653,
+            "audio_s": 1.9043083900226758
+          },
+          {
+            "i": 1,
+            "text": "유튜브 뮤직에서 아이유 노래 틀어줘",
+            "ref": "유튜브 뮤직에서 아이유 노래 틀어 줘.",
+            "cer": 0.0,
+            "stt_s": 5.708955699985381,
+            "audio_s": 3.2439455782312927
+          },
+          {
+            "i": 2,
+            "text": "다음 곡으로 넘겨줘.",
+            "ref": "다음 곡으로 넘겨 줘.",
+            "cer": 0.0,
+            "stt_s": 5.76463779999176,
+            "audio_s": 2.2091609977324262
+          },
+          {
+            "i": 3,
+            "text": "오늘 할 일을 정리하는 좋은 방법을 알려줘.",
+            "ref": "오늘 할 일을 정리하는 좋은 방법을 알려 줘.",
+            "cer": 0.0,
+            "stt_s": 5.790755600028206,
+            "audio_s": 3.743854875283447
+          },
+          {
+            "i": 4,
+            "text": "다운로드 폴더에 있는 압축 파일을 찾아줘.",
+            "ref": "다운로드 폴더에 있는 압축 파일을 찾아 줘.",
+            "cer": 0.0,
+            "stt_s": 5.8040647999732755,
+            "audio_s": 3.803764172335601
+          },
+          {
+            "i": 5,
+            "text": "소리를 조금만 줄여줄래.",
+            "ref": "소리를 조금만 줄여 줄래?",
+            "cer": 0.0,
+            "stt_s": 5.775597700034268,
+            "audio_s": 2.559047619047619
+          },
+          {
+            "i": 6,
+            "text": "파이썬에서 리스트와 튜플의 차이가 뭐야?",
+            "ref": "파이썬에서 리스트와 튜플의 차이가 뭐야?",
+            "cer": 0.0,
+            "stt_s": 5.815390300005674,
+            "audio_s": 3.6890249433106574
+          },
+          {
+            "i": 7,
+            "text": "내일 아침 7시에 일어나려면 언제 자야 할까?",
+            "ref": "내일 아침 일곱 시에 일어나려면 언제 자야 할까?",
+            "cer": 0.10526315789473684,
+            "stt_s": 5.722715199983213,
+            "audio_s": 4.063809523809524
+          },
+          {
+            "i": 8,
+            "text": "음악 잠깐 멈춰줘",
+            "ref": "음악 잠깐 멈춰 줘.",
+            "cer": 0.0,
+            "stt_s": 5.763809400028549,
+            "audio_s": 2.3391836734693876
+          },
+          {
+            "i": 9,
+            "text": "계산기 좀 켜줄래.",
+            "ref": "계산기 좀 켜 줄래?",
+            "cer": 0.0,
+            "stt_s": 5.741143499966711,
+            "audio_s": 2.3291609977324264
+          }
+        ]
+      }
+    }
+  ],
+  "errors": [
+    "STT small cuda/float16: CalledProcessError: Command '['C:\\\\Users\\\\wldnd\\\\AppData\\\\Local\\\\Temp\\\\claude\\\\s\\\\176800836843\\\\scratchpad\\\\voice-eval\\\\.venv\\\\Scripts\\\\python.exe', '-I', 'C:\\\\Users\\\\wldnd\\\\AppData\\\\Local\\\\Temp\\\\claude\\\\s\\\\176800836843\\\\scratchpad\\\\voice-eval\\\\eval_voice.py', '--stt', 'C:\\\\big21\\\\local-ai-assistant\\\\stages\\\\03_voice\\\\output\\\\samples', 'small', 'cuda', 'float16']' returned non-zero exit status 1.",
+    "STT large-v3-turbo cuda/float16: CalledProcessError: Command '['C:\\\\Users\\\\wldnd\\\\AppData\\\\Local\\\\Temp\\\\claude\\\\s\\\\176800836843\\\\scratchpad\\\\voice-eval\\\\.venv\\\\Scripts\\\\python.exe', '-I', 'C:\\\\Users\\\\wldnd\\\\AppData\\\\Local\\\\Temp\\\\claude\\\\s\\\\176800836843\\\\scratchpad\\\\voice-eval\\\\eval_voice.py', '--stt', 'C:\\\\big21\\\\local-ai-assistant\\\\stages\\\\03_voice\\\\output\\\\samples', 'large-v3-turbo', 'cuda', 'float16']' returned non-zero exit status 1."
+  ]
+}

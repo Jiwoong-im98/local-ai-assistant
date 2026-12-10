@@ -5,13 +5,19 @@ import logging
 import sys
 import threading
 from logging.handlers import RotatingFileHandler
+from pathlib import Path
+from typing import TYPE_CHECKING, Callable
 
 from app.config import Config, load_config
 from core.assistant import Assistant
 from database.db import DatabaseError, open_database
 from database.repositories import ConversationNotFoundError, ConversationRepository, StoredMessage
 from llm.errors import AssistantError
-from llm.ollama_client import ChatResult, ChatStats, OllamaClient
+from llm.ollama_client import ChatMessage, ChatResult, ChatStats, OllamaClient
+from voice.audio import AudioClip
+
+if TYPE_CHECKING:
+    from voice.voice_manager import VoiceManager, VoiceTurn
 
 log = logging.getLogger("app")
 
@@ -25,8 +31,13 @@ HELP = """명령:
   /model [이름]   현재 모델 보기 / 바꾸기
   /models         설치된 모델 목록
   /stats          마지막 응답 측정값
+  /v              음성으로 말하기 (녹음 → Enter로 끝)
+  /wav <파일>     WAV 파일을 음성 입력으로 처리
+  /say <문장>     문장을 소리로 읽기 (TTS 확인)
+  /tts on|off     텍스트 응답도 소리로 읽기
+  /voice          마이크·음성 엔진 상태
   /exit           종료
-생성 중 Ctrl+C 를 누르면 응답을 멈춥니다."""
+생성·말하기 중 Ctrl+C 를 누르면 멈춥니다."""
 
 STATUS_LABEL = {"cancelled": " (중단됨)", "error": " (오류)", "ok": ""}
 
@@ -52,6 +63,17 @@ def format_stats(stats: ChatStats | None) -> str:
             f"로드 {stats.load_ms:.0f}ms | 전체 {stats.wall_ms:.0f}ms")
 
 
+def _print_token(t: str) -> None:
+    print(t, end="", flush=True)
+
+
+def format_voice_timings(tm: dict[str, float]) -> str:
+    """녹음 종료 시점 기준 구간 시간."""
+    labels = [("stt_ms", "인식"), ("llm_first_token_ms", "첫 토큰"), ("first_audio_ms", "첫 소리"),
+              ("total_ms", "전체")]
+    return " · ".join(f"{name} {tm[k] / 1000:.2f}s" for k, name in labels if k in tm)
+
+
 def format_message(m: StoredMessage) -> str:
     who = {"user": "나", "assistant": "비서"}.get(m.role, m.role)
     return f"[{m.created_at[11:16]}] {who}> {m.content}{STATUS_LABEL.get(m.status, '')}"
@@ -60,11 +82,16 @@ def format_message(m: StoredMessage) -> str:
 class ConsoleChat:
     """콘솔 멀티턴 대화. 대화는 Assistant를 통해 SQLite에 저장된다."""
 
-    def __init__(self, cfg: Config, assistant: Assistant) -> None:
+    def __init__(self, cfg: Config, assistant: Assistant,
+                 voice_factory: Callable[[], "VoiceManager"] | None = None) -> None:
         self.cfg = cfg
         self.assistant = assistant
         self.client = assistant.client
         self.last_stats: ChatStats | None = None
+        self.tts_for_text = cfg.tts_for_text
+        self._voice_factory = voice_factory
+        self._voice: VoiceManager | None = None
+        self._voice_lock = threading.Lock()
 
     def check_health(self) -> bool:
         status = self.client.health()
@@ -76,26 +103,20 @@ class ConsoleChat:
         print(f"✓ Ollama 연결됨 · 모델 {self.client.model}")
         return True
 
-    def ask(self, text: str) -> None:
-        """한 턴을 처리한다. 워커 스레드에서 생성하고, Ctrl+C로 취소할 수 있다."""
+    # ------------------------------------------------------------------ 실행 도우미
+
+    def _run_cancellable(self, fn: Callable[[threading.Event], object],
+                         on_cancel: Callable[[], None] | None = None) -> tuple[object, BaseException | None]:
+        """fn(cancel)을 워커 스레드에서 실행하고, Ctrl+C면 cancel을 세운다."""
         cancel = threading.Event()
         box: dict[str, object] = {}
-        shown = {"thinking": False}
-
-        def on_thinking(_: str) -> None:
-            if not shown["thinking"]:
-                shown["thinking"] = True
-                print("(생각 중…) ", end="", flush=True)
 
         def work() -> None:
             try:
-                box["result"] = self.assistant.send_text(
-                    text, on_token=lambda t: print(t, end="", flush=True),
-                    on_thinking=on_thinking, cancel=cancel)
+                box["result"] = fn(cancel)
             except BaseException as e:  # noqa: BLE001 - 메인 스레드로 전달
                 box["error"] = e
 
-        print("비서> ", end="", flush=True)
         worker = threading.Thread(target=work, daemon=True)
         worker.start()
         try:
@@ -103,26 +124,135 @@ class ConsoleChat:
                 worker.join(timeout=0.1)
         except KeyboardInterrupt:
             cancel.set()
+            if on_cancel:
+                on_cancel()
             worker.join(timeout=5)
-        print()
+        return box.get("result"), box.get("error")  # type: ignore[return-value]
 
-        if "error" in box:
-            err = box["error"]
-            if isinstance(err, AssistantError):
-                log.warning("LLM 오류: %s", err)
-                print(f"⚠ {err.user_message}")
-                return
-            if not isinstance(err, Exception):
-                raise err  # type: ignore[misc]  # KeyboardInterrupt/SystemExit 등은 그대로
-            log.error("예기치 못한 오류", exc_info=err)
-            print(f"⚠ 예기치 못한 오류가 발생했어요 ({type(err).__name__}). "
-                  f"자세한 내용은 {self.cfg.data_dir / 'logs' / 'assistant.log'}에 기록했어요.")
+    def _report_error(self, err: BaseException) -> None:
+        if isinstance(err, AssistantError):
+            log.warning("오류: %s", err)
+            print(f"⚠ {err.user_message}")
             return
-        result = box.get("result")
+        if not isinstance(err, Exception):
+            raise err  # KeyboardInterrupt/SystemExit 등은 그대로
+        log.error("예기치 못한 오류", exc_info=err)
+        print(f"⚠ 예기치 못한 오류가 발생했어요 ({type(err).__name__}). "
+              f"자세한 내용은 {self.cfg.data_dir / 'logs' / 'assistant.log'}에 기록했어요.")
+
+    def _thinking_printer(self) -> Callable[[str], None]:
+        shown = {"v": False}
+
+        def on_thinking(_: str) -> None:
+            if not shown["v"]:
+                shown["v"] = True
+                print("(생각 중…) ", end="", flush=True)
+        return on_thinking
+
+    # ------------------------------------------------------------------ 텍스트
+
+    def ask(self, text: str) -> None:
+        """한 턴을 처리한다. 워커 스레드에서 생성하고, Ctrl+C로 취소할 수 있다."""
+        if self.tts_for_text and self.voice is not None:
+            print("비서> ", end="", flush=True)
+            turn, err = self._run_cancellable(
+                lambda c: self.voice.speak_reply(text, on_token=_print_token, cancel=c),
+                on_cancel=self.voice.stop_speaking)
+            print()
+            self._after_turn(turn, err)
+            return
+        on_thinking = self._thinking_printer()
+        print("비서> ", end="", flush=True)
+        result, err = self._run_cancellable(lambda c: self.assistant.send_text(
+            text, on_token=_print_token, on_thinking=on_thinking, cancel=c))
+        print()
+        if err is not None:
+            self._report_error(err)
+            return
         if not isinstance(result, ChatResult) or result.cancelled:
             print("(응답을 중단했어요. 이 턴은 '중단됨'으로 저장되고 문맥에는 넣지 않습니다.)")
             return
         self.last_stats = result.stats
+
+    # ------------------------------------------------------------------ 음성
+
+    @property
+    def voice(self) -> "VoiceManager | None":
+        """음성 파이프라인 (처음 쓸 때 만든다). 음성이 꺼져 있거나 만들 수 없으면 None."""
+        with self._voice_lock:
+            if self._voice is None and self._voice_factory is not None:
+                try:
+                    self._voice = self._voice_factory()
+                except AssistantError as e:
+                    print(f"⚠ {e.user_message}")
+                    self._voice_factory = None
+            return self._voice
+
+    def preload_voice_async(self) -> None:
+        """음성 모델을 백그라운드로 미리 불러온다."""
+        def work() -> None:
+            v = self.voice
+            if v is None:
+                return
+            info = v.preload()
+            log.info("음성 엔진 준비: %s", info)
+            stt = info.get("stt", "")
+            note = f" (GPU 사용 불가: {v.stt.fallback_reason})" if stt.startswith("cpu") and v.stt.fallback_reason else ""
+            print(f"\n(음성 준비 완료 · 인식 {stt}{note} · 합성 {info.get('tts')}) — /v 로 말하기", flush=True)
+        threading.Thread(target=work, name="voice-preload", daemon=True).start()
+
+    def _after_turn(self, turn: "VoiceTurn | None", err: BaseException | None) -> None:
+        if err is not None:
+            self._report_error(err)
+            return
+        if turn is None:
+            print("(중단했어요.)")
+            return
+        if turn.reply is not None:
+            if turn.reply.cancelled:
+                print("(응답을 중단했어요.)")
+            else:
+                self.last_stats = turn.reply.stats
+        if turn.error is not None:
+            print(f"⚠ {turn.error.user_message}")
+        if turn.timings:
+            print("  " + format_voice_timings(turn.timings))
+
+    def voice_turn(self, clip: "AudioClip") -> None:
+        v = self.voice
+        if v is None:
+            return
+
+        def on_transcript(tr) -> None:
+            print(f"나(음성)> {tr.text}")
+            print("비서> ", end="", flush=True)
+
+        turn, err = self._run_cancellable(
+            lambda c: v.process(clip, on_token=_print_token, on_transcript=on_transcript, cancel=c),
+            on_cancel=v.stop_speaking)
+        print()
+        self._after_turn(turn, err)
+
+    def record_and_process(self) -> None:
+        v = self.voice
+        if v is None:
+            print("음성 기능이 꺼져 있어요 (VOICE_ENABLED).")
+            return
+        try:
+            v.start_recording()
+        except AssistantError as e:
+            print(f"⚠ {e.user_message}")
+            return
+        except RuntimeError as e:
+            print(f"⚠ {e}")
+            return
+        try:
+            input("🎙 녹음 중… 말씀을 마치면 Enter")
+        except (EOFError, KeyboardInterrupt):
+            pass
+        clip = v.stop_recording()
+        print(f"  (녹음 {clip.duration_s:.1f}초)")
+        self.voice_turn(clip)
 
     # ------------------------------------------------------------------ 명령
 
@@ -196,11 +326,45 @@ class ConsoleChat:
             print("\n".join(self.client.list_models()) or "(없음)")
         elif cmd == "stats":
             print(format_stats(self.last_stats))
+        elif cmd == "v":
+            self.record_and_process()
+        elif cmd == "wav":
+            path = Path(arg.strip('"'))
+            if not path.is_file():
+                print("파일을 찾을 수 없어요. 예: /wav C:\\test\\hello.wav")
+            elif self.voice is not None:
+                print(f"  ({path.name} 음성으로 처리)")
+                self.voice_turn(AudioClip.from_file(str(path)))
+        elif cmd == "say":
+            if not arg:
+                print("읽을 문장을 적어 주세요. 예: /say 안녕하세요")
+            elif self.voice is not None:
+                v = self.voice
+                def speak(c):
+                    v.speaker.begin(); v.speaker.say(arg); return v.speaker.finish()
+                _, err = self._run_cancellable(speak, on_cancel=v.stop_speaking)
+                if err is not None:
+                    self._report_error(err)
+                elif v.speaker.error is not None:
+                    print(f"⚠ {v.speaker.error.user_message}")
+        elif cmd == "tts":
+            if arg in {"on", "off"}:
+                self.tts_for_text = arg == "on"
+            print(f"텍스트 응답 읽어 주기: {'켜짐' if self.tts_for_text else '꺼짐'}  (/tts on|off)")
+        elif cmd == "voice":
+            v = self.voice
+            if v is not None:
+                try:
+                    mic = v.recorder.check_device()
+                except AssistantError as e:
+                    mic = f"없음 — {e.user_message}"
+                print(f"마이크: {mic}\n인식: {v.stt.device or '(아직 불러오지 않음)'} {v.stt.fallback_reason}\n"
+                      f"합성: {getattr(v.tts, 'name', '?')} {getattr(v.tts, 'fallback_reason', '')}\n상태: {v.state.value}")
         else:
             print(f"알 수 없는 명령: /{cmd}  (/help)")
 
     def run(self) -> None:
-        print("로컬 AI 비서 (콘솔) — /help 로 도움말, /list 로 이전 대화")
+        print("로컬 AI 비서 (콘솔) — /help 로 도움말, /list 로 이전 대화, /v 로 음성")
         self.check_health()
         interrupts = 0
         while True:
@@ -223,6 +387,29 @@ class ConsoleChat:
                 continue
             self.ask(line)
         print("안녕히 가세요.")
+
+
+def build_voice(cfg: Config, assistant: Assistant) -> "VoiceManager":
+    """음성 파이프라인 조립 (엔진은 처음 쓸 때 또는 preload 때 불러온다)."""
+    from voice.microphone import Player, Recorder
+    from voice.stt_engine import WhisperSTT
+    from voice.tts_engine import FallbackTTS, SapiTTS, SupertonicTTS
+    from voice.vad_engine import SileroVAD
+    from voice.voice_manager import VoiceManager
+
+    mic = int(cfg.mic_device) if cfg.mic_device.isdigit() else (cfg.mic_device or None)
+    stt = WhisperSTT(cfg.stt_model, device=cfg.stt_device, gpu_compute=cfg.stt_gpu_compute,
+                     cpu_model=cfg.stt_cpu_model)
+    if cfg.tts_engine == "sapi":
+        tts = FallbackTTS(SapiTTS(), None)
+    else:
+        tts = FallbackTTS(SupertonicTTS(cfg.tts_model, cfg.tts_voice), SapiTTS())
+    def llm_warmup() -> None:
+        client = assistant.client
+        client.chat([ChatMessage("user", "안녕")], options={"num_predict": 1})
+
+    return VoiceManager(assistant, Recorder(device=mic, max_seconds=cfg.max_record_s), stt, tts, Player(),
+                        SileroVAD(), llm_warmup=llm_warmup)
 
 
 def build_assistant(cfg: Config) -> Assistant:
@@ -250,7 +437,11 @@ def main() -> None:
         log.error("DB 열기 실패", exc_info=e)
         print(f"⚠ 대화 저장소를 열 수 없어요: {e}")
         sys.exit(3)
-    ConsoleChat(cfg, assistant).run()
+    voice_factory = (lambda: build_voice(cfg, assistant)) if cfg.voice_enabled else None
+    chat = ConsoleChat(cfg, assistant, voice_factory)
+    if cfg.voice_enabled and cfg.voice_preload:
+        chat.preload_voice_async()
+    chat.run()
 
 
 if __name__ == "__main__":

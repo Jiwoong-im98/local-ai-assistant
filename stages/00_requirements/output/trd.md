@@ -1,7 +1,7 @@
 # TRD — Local AI Assistant
 2026-12-10
 
-- 문서 버전: 0.3 (Phase 2 구현 반영)
+- 문서 버전: 0.4 (Phase 3 구현 반영)
 - 기준: `_config/spec.md` v2.0, `prd.md` v0.1
 - 상세도: **Phase 1~2 = 구현 수준**, Phase 3~8 = 인터페이스 수준 (각 스테이지 진입 시 구체화)
 - 표기: **[제안]** = 명세서에 없는 새 결정. **[확인]** = 설치된 패키지에서 직접 확인한 사실.
@@ -221,15 +221,18 @@ class TTS(Protocol):           def synthesize(self, text: str) -> AudioClip
 class Player(Protocol):        def play(self, clip: AudioClip) -> None; def stop(self) -> None
 ```
 
-### 5.3 엔진 후보 (Phase 3 진입 시 실측·라이선스 확인 후 확정)
-| 역할 | 1순위 | 비고 |
-|---|---|---|
-| 오디오 I/O | sounddevice | spec §3 |
-| VAD | Silero VAD | onnx 실행 가능 여부 확인 |
-| STT | faster-whisper, CPU int8, small 또는 medium | spec §2.2 "CPU INT8부터" |
-| TTS | 한국어 지원 경량 엔진 (Piper 한국어 음성 유무 확인 필요) | 품질·라이선스 비교 후 사람 승인 |
+### 5.3 엔진 (확정, 근거: `03_voice/output/engine-selection.md`, `voice-benchmark.md`)
+| 역할 | 기본 | 대체 | 코드 |
+|---|---|---|---|
+| 오디오 I/O | sounddevice | — | `voice/microphone.py` |
+| VAD | faster-whisper 내장 Silero (ONNX, CPU) | — | `voice/vad_engine.py` |
+| STT | faster-whisper large-v3-turbo, GPU int8_float16 | CPU small int8 (DLL 없음·워밍업 90초 초과 시 자동) | `voice/stt_engine.py` |
+| TTS | Supertonic 3, 음색 F1, CPU | Windows SAPI Heami (실패 시 자동, 이후 유지) | `voice/tts_engine.py` |
 
-- TTS는 문장 단위로 나눠 첫 문장부터 재생 **[제안]** (NFR-03 지연 단축).
+- 응답은 문장 단위로 합성·재생하고 첫 문장부터 말한다 (`voice/speaker.py`). 첫 조각이 20자를 넘으면 쉼표에서 먼저 끊는다.
+- 시작 시 preload: STT 로드 → LLM 1토큰 → TTS 1회 합성 (순서는 ADR-15).
+- 실측: preload 후 첫 소리 1.3~1.8s (음성 파일 입력, 마이크 미측정).
+- 콘솔 PTT: `/v` 입력으로 녹음 시작, Enter로 끝. 누르고 있는 동안 녹음하는 방식은 Phase 6에서 Qt 키 이벤트로.
 
 ## 6. Agent / Tool (Phase 4, 인터페이스 수준)
 
@@ -354,7 +357,10 @@ Phase 1 필수 테스트:
 | psutil 7.2 | 1 | RAM·프로세스 확인 (Phase 5 재사용) | Windows API 직접 |
 | nvidia-ml-py 13.615 | 1 | VRAM 측정 | `nvidia-smi` 출력 파싱 |
 | (pydantic 2.14, httpx 0.29) | — | ollama가 함께 설치 | — |
-| faster-whisper, silero-vad, sounddevice, TTS 엔진 | 3 | spec §3 | 진입 시 비교 |
+| faster-whisper 1.2.1 | 3 | STT + 내장 Silero VAD (별도 silero-vad·torch 불필요) | openai-whisper(torch 필요, 느림) |
+| supertonic 1.3.1 | 3 | 한국어 TTS, CPU ONNX, 명료도 CER 1.1% (코드 MIT, 모델 OpenRAIL-M) | Qwen3-TTS(VRAM 부족·9s/문장), Windows SAPI |
+| sounddevice 0.5.6, soundfile 0.14 | 3 | 녹음·재생, WAV | pyaudio |
+| nvidia-cublas-cu12, nvidia-cudnn-cu12 | 3 | CUDA Toolkit 없이 GPU STT | CUDA Toolkit 설치, 또는 CPU만 |
 | pycaw / comtypes | 5 | 볼륨 제어 **[제안]** | nircmd 등 외부 exe (비권장) |
 | playwright | 5 | spec §3 | 미디어 키만 사용 |
 | PySide6 | 6 | spec §3 | — |
@@ -376,15 +382,18 @@ Phase 1 필수 테스트:
 | ADR-10 | 모델이 지원하지 않는 think 값은 지원 값으로 바꿔 요청, 본문에 섞인 생각은 제거 | `qwen3:4b` 태그는 thinking 전용 | 확정 |
 | ADR-07 | Pydantic v2로 Tool 인자 스키마·검증 통일 | 이미 의존성에 포함 | 제안 |
 | ADR-08 | `.env` 직접 파싱, python-dotenv 미사용 | 의존성 최소화 | 제안 |
+| ADR-13 | STT faster-whisper large-v3-turbo GPU int8_float16, CPU small 대체 | 짧은 명령 0.31s, CER 1.1%, LLM과 합쳐 VRAM 4.2GB (03 engine-selection.md) | 확정 |
+| ADR-14 | TTS Supertonic 3 (CPU), Windows Heami 대체. Qwen3-TTS 기각 | 0.8~1.0s/짧은 문장, CER 1.1%. Qwen3-TTS는 LLM과 VRAM 6.06/6.14GB, RTF 2.7 | 확정 |
+| ADR-15 | GPU STT는 시간 제한 워밍업 후 사용, preload는 STT→LLM→TTS 순서 | DLL 누락 시 GPU 인코딩이 오류 없이 멈춤(평가 중 실측). Whisper 로드 직후 첫 LLM 호출 +2.1s | 확정 |
 
 ## 15. 미결 기술 사항
 
 1. ~~기본 모델~~ → ADR-09로 확정
-2. 한국어 TTS 엔진·음성·라이선스 (Phase 3)
-3. STT 모델 크기 small vs medium — 정확도와 CPU 시간 (Phase 3)
+2. ~~한국어 TTS 엔진~~ → ADR-14 (음색은 사용자 청취 후 `TTS_VOICE`로 조정)
+3. ~~STT 모델 크기~~ → ADR-13
 4. YouTube Music 제어 방식 Playwright vs 미디어 키 (Phase 5)
 5. Ollama tool calling 품질이 부족할 때 2단계 JSON 방식 전환 여부 (Phase 4)
-6. PTT 전역 단축키 구현 방식 (Phase 3 콘솔 / Phase 6 GUI)
+6. PTT 전역 단축키 구현 방식 — 콘솔은 `/v`+Enter로 확정, GUI 방식은 Phase 6
 
 ## 변경 이력
 
@@ -393,3 +402,4 @@ Phase 1 필수 테스트:
 | 0.1 | 2026-12-10 | 초안 |
 | 0.3 | 2026-12-10 | Phase 2 반영: ADR-11·12, 문맥 토큰 예산은 memory/conversation.py (02 schema.md) |
 | 0.2 | 2026-12-10 | Phase 1 실측 반영: 기본 모델 확정(ADR-09), think 처리(ADR-10), §12 측정 대상 갱신 |
+| 0.4 | 2026-12-10 | Phase 3 반영: 음성 엔진 확정 §5.3, ADR-13·14·15, §13 의존성 |

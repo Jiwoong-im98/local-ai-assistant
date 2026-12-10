@@ -1,7 +1,7 @@
 # TRD — Local AI Assistant
 2026-12-10
 
-- 문서 버전: 0.8 (Phase 7 구현 반영)
+- 문서 버전: 0.9 (Phase 8 출시 점검 반영)
 - 기준: `_config/spec.md` v2.0, `prd.md` v0.1
 - 상세도: **Phase 1~2 = 구현 수준**, Phase 3~8 = 인터페이스 수준 (각 스테이지 진입 시 구체화)
 - 표기: **[제안]** = 명세서에 없는 새 결정. **[확인]** = 설치된 패키지에서 직접 확인한 사실.
@@ -392,6 +392,8 @@ Phase 1 필수 테스트:
 | ADR-13 | STT faster-whisper large-v3-turbo GPU int8_float16, CPU small 대체 | 짧은 명령 0.31s, CER 1.1%, LLM과 합쳐 VRAM 4.2GB (03 engine-selection.md) | 확정 |
 | ADR-14 | TTS Supertonic 3 (CPU), Windows Heami 대체. Qwen3-TTS 기각 | 0.8~1.0s/짧은 문장, CER 1.1%. Qwen3-TTS는 LLM과 VRAM 6.06/6.14GB, RTF 2.7 | 확정 |
 | ADR-21 | 관련 기억은 시스템 프롬프트가 아니라 사용자 말 뒤에 참고 글로 | 4B 모델이 시스템 프롬프트의 기억을 말로 되풀이하고 도구를 안 부름 (S7 재즈 검색 약 5/10 → 7~9/10) | 확정 |
+| ADR-22 | 도구 호출 과정을 messages에 `role='tool'` 행(JSON: 이름·인자·결과)으로 저장하고 문맥에서 tool_call + tool 메시지로 복원 | 사용자 말·최종 답만 저장하면 후속 명령("조금 더 올려줘")에서 도구 없이 '했다'고 답함 0/15 → 15/15. 목록 메시지 수는 user·assistant만 | 확정 |
+| ADR-23 | 패키징은 PyInstaller onedir, 모델 미포함, `.env`·`data/`는 exe 옆 | onefile은 실행마다 수 GB 압축 해제. 결과 2.3GB (CUDA DLL 대부분) | 확정 |
 | ADR-20 | 기억 검색은 FTS5 대신 파이썬 키워드 매칭 | unicode61은 조사 붙은 말 불일치, trigram은 2글자 단어 검색 불가. 기억 수백 개 이하라 성능 문제 없음 | 확정 |
 | ADR-19 | GUI 워커는 Python threading 데몬 스레드 (QRunnable 미사용) | core가 threading 기반, 창 닫은 뒤 QRunnable Signal 오류 확인. 대기 중 QTest.qWait는 GIL 점유로 워커를 굶기므로 테스트에서 쓰지 않음 | 확정 |
 | ADR-18 | 권한 단계(0 조회·1 일상·2 파일/종료·3 고위험, 기본 2): 단계 밖 Tool은 등록하지 않음. 보호 폴더·실행 파일은 단계와 무관하게 차단 | 사용자 요청(음성으로 권한 위임 시 깊이 제한) | 확정 |
@@ -420,3 +422,4 @@ Phase 1 필수 테스트:
 | 0.6 | 2026-12-10 | Phase 5 반영: §7 구현, 권한 단계 ADR-18, pycaw |
 | 0.7 | 2026-12-10 | Phase 6 반영: §8 구현, ADR-19, PySide6-Essentials |
 | 0.8 | 2026-12-10 | Phase 7 반영: §9 구현, ADR-20·21 |
+| 0.9 | 2026-12-10 | Phase 8 반영: ADR-22(도구 기록 저장)·23(패키징), 출시 점검 결과 08 release-report.md |

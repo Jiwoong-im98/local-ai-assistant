@@ -7,7 +7,7 @@
 단계별 계약은 `stages/NN_*/CONTEXT.md`, 진행 상태는 `stages/NN_*/output/check.md`.
 
 ## 현재 상태
-Phase 7: GUI·콘솔 텍스트·음성 대화 + SQLite 저장 + 검증된 Tool 호출 + PC 제어 + 설정 저장·장기 기억
+Phase 8 (출시 점검): GUI·콘솔 텍스트·음성 대화 + SQLite 저장 + 검증된 Tool 호출 + PC 제어 + 설정 저장·장기 기억 + 보안 점검·통합 테스트·패키징
 (허용 프로그램 실행·종료, 볼륨·음소거, 미디어 키, 허용 폴더 파일 검색·복사·이동, 웹 페이지·YouTube Music 열기).
 
 ### 안전장치 (권한 단계)
@@ -55,11 +55,22 @@ GUI의 '기억' 탭이나 콘솔 `/mem`, `/mem add <내용>`, `/mem del <번호>
 
 처음 실행 때 음성 모델을 내려받는다 (Whisper turbo 약 1.6GB, Supertonic 약 0.3GB → Hugging Face 캐시). 시작하면 백그라운드에서 모델을 미리 불러오고 "음성 준비 완료"를 표시한다. GPU 라이브러리가 없거나 GPU 초기화가 90초 안에 끝나지 않으면 CPU(small)로 자동 전환한다.
 
+## 패키지 빌드 (exe)
+
+```powershell
+.\build\build.ps1          # 결과: dist\Gora\Gora.exe (폴더째 복사해서 사용)
+```
+
+- 받는 PC에도 Ollama와 LLM 모델(`ollama pull ...`)이 필요하다. 음성 모델은 첫 실행 때 내려받는다.
+- 설정: `dist\Gora\.env.example`을 `.env`로 복사해 고친다. 대화 DB와 로그는 `dist\Gora\data\`에 생긴다.
+- GPU 음성 인식용 CUDA DLL이 들어 있어 폴더가 크다 (약 3GB). GPU가 없으면 CPU(small)로 자동 전환.
+
 ## 테스트
 
 ```powershell
 .venv\Scripts\python -m pytest -q                  # 단위 테스트
 .venv\Scripts\python -m pytest -m integration      # 실제 Ollama 필요
+.venv\Scripts\python -m tests.soak_run --minutes 12   # 장시간 실행 측정 (RAM·GPU 온도)
 ```
 
 ## 성능 측정

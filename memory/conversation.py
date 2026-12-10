@@ -1,6 +1,8 @@
 """현재 대화 상태와 프롬프트 문맥 구성 (TRD §4.3, §3.3)."""
 from __future__ import annotations
 
+import json
+
 from database.db import now_iso
 from database.repositories import (
     ConversationRepository,
@@ -10,7 +12,7 @@ from database.repositories import (
     StoredMessage,
     make_title,
 )
-from llm.ollama_client import ChatMessage
+from llm.ollama_client import ChatMessage, ToolCall
 
 CHARS_PER_TOKEN = 2.0  # 한국어 대략치 (TRD §3.3 제안). 과소 추정보다 과대 추정이 안전.
 
@@ -20,20 +22,61 @@ def estimate_tokens(text: str) -> int:
 
 
 def complete_turns(messages: list[StoredMessage]) -> list[list[StoredMessage]]:
-    """user 메시지와 그 뒤 assistant 응답(status=ok)이 짝을 이룬 턴만 돌려준다.
+    """user 메시지 → (도구 호출 기록들) → assistant 응답(status=ok)으로 끝난 턴만 돌려준다.
 
     응답이 취소·오류였거나 아직 없는 user 메시지는 문맥에서 뺀다.
+    도구 기록(role=tool)을 턴에 함께 넣는 이유: 빠지면 다음 턴의 모델이 '도구 없이 답만 하면 된다'고 따라 하며
+    실행하지 않은 작업을 했다고 말했다 (Phase 8 실측, release-report.md).
     """
     turns: list[list[StoredMessage]] = []
     pending: StoredMessage | None = None
+    tools: list[StoredMessage] = []
     for m in messages:
         if m.role == "user":
-            pending = m
+            pending, tools = m, []
+        elif m.role == "tool" and pending is not None:
+            tools.append(m)
         elif m.role == "assistant" and pending is not None:
             if m.status == "ok":
-                turns.append([pending, m])
-            pending = None
+                turns.append([pending, *tools, m])
+            pending, tools = None, []
     return turns
+
+
+def tool_record(name: str, args, llm_content: str) -> str:
+    """도구 호출 하나를 messages.content(JSON)로. 문맥을 만들 때 tool_call + 결과로 되돌린다."""
+    return json.dumps({"name": name, "args": args if isinstance(args, dict) else {}, "result": llm_content},
+                      ensure_ascii=False, default=str)
+
+
+def parse_tool_record(content: str) -> dict | None:
+    try:
+        d = json.loads(content)
+    except (ValueError, TypeError):
+        return None
+    return d if isinstance(d, dict) and isinstance(d.get("name"), str) else None
+
+
+def describe_tool_record(content: str) -> tuple[str, str, str]:
+    """화면 표시용 (도구 이름, 결과 상태, 결과 문구)."""
+    d = parse_tool_record(content) or {}
+    try:
+        res = json.loads(d.get("result") or "{}")
+    except (ValueError, TypeError):
+        res = {}
+    if not isinstance(res, dict):
+        res = {}
+    return d.get("name", "?"), str(res.get("status", "")), str(res.get("message", ""))
+
+
+def to_chat_messages(m: StoredMessage) -> list[ChatMessage]:
+    if m.role != "tool":
+        return [ChatMessage(m.role, m.content)]  # type: ignore[arg-type]
+    d = parse_tool_record(m.content)
+    if d is None:
+        return []
+    return [ChatMessage("assistant", "", tool_calls=[ToolCall(d["name"], d.get("args") or {})]),
+            ChatMessage("tool", str(d.get("result", "")), tool_name=d["name"])]
 
 
 class ConversationManager:
@@ -85,7 +128,7 @@ class ConversationManager:
             budget -= cost
             kept.append(turn)
         kept.reverse()
-        return [ChatMessage(m.role, m.content) for turn in kept for m in turn]  # type: ignore[arg-type]
+        return [cm for turn in kept for m in turn for cm in to_chat_messages(m)]
 
     # ------------------------------------------------------------------ 기록
 
@@ -93,6 +136,11 @@ class ConversationManager:
         if self.current_id is None:
             self.current_id = self.repo.create(model=model, title=make_title(text))
         return self._record(NewMessage("user", text, input_mode=mode), model)
+
+    def record_tool(self, content: str, model: str | None = None) -> StoredMessage:
+        if self.current_id is None:
+            raise RuntimeError("record_user 전에 record_tool을 호출했습니다")
+        return self._record(NewMessage("tool", content), model)
 
     def record_assistant(self, text: str, status: Status = "ok", *, model: str | None = None,
                          tokens_in: int | None = None, tokens_out: int | None = None,

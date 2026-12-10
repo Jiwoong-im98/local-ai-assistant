@@ -1,0 +1,4 @@
+# 패키징 전용 (앱 실행에는 필요 없음). 이유: spec/08_release 계약의 PyInstaller.
+# 대안: Nuitka(C 컴파일, 빌드가 오래 걸림), venv + 실행 배치파일(사용자가 Python 설치 필요)
+pyinstaller==6.22.3
+pyinstaller-hooks-contrib==2026.11

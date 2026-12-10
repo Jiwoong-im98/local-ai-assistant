@@ -127,24 +127,43 @@ class SapiTTS:
 
     name = "sapi"
 
+    # 음성 이름은 PowerShell 명령문에 들어가므로 글자·숫자·공백·괄호·하이픈만 허용 (Phase 8 보안 점검)
+    _VOICE_RE = re.compile(r"^[\w ()\-]{1,64}$")
+
     def __init__(self, voice: str = "Microsoft Heami Desktop", timeout_s: float = 30.0) -> None:
+        if not self._VOICE_RE.match(voice):
+            raise TTSError("Windows 음성 이름이 올바르지 않아요.", repr(voice))
         self.voice = voice
         self.timeout_s = timeout_s
+
+    @staticmethod
+    def _powershell() -> str:
+        """PATH가 아니라 Windows 폴더의 powershell.exe를 쓴다 (같은 이름의 다른 프로그램이 먼저 잡히지 않게)."""
+        root = os.environ.get("SystemRoot", r"C:\Windows")
+        exe = Path(root) / "System32" / "WindowsPowerShell" / "v1.0" / "powershell.exe"
+        if not exe.is_file():
+            raise TTSError("Windows PowerShell을 찾을 수 없어요.", str(exe))
+        return str(exe)
+
+    @staticmethod
+    def _quote(value: object) -> str:
+        """PowerShell 작은따옴표 문자열 (안의 ' 는 '' 로)."""
+        return "'" + str(value).replace("'", "''") + "'"
 
     def synthesize(self, text: str) -> AudioClip:
         if os.name != "nt":
             raise TTSError("Windows 음성은 Windows에서만 쓸 수 있어요.")
         with tempfile.TemporaryDirectory() as td:
             txt, wav = Path(td) / "t.txt", Path(td) / "o.wav"
-            txt.write_text(text, encoding="utf-8")
+            txt.write_text(text, encoding="utf-8")  # 읽을 문장은 명령문이 아니라 파일로 넘긴다
             ps = ("Add-Type -AssemblyName System.Speech;"
                   "$s=New-Object System.Speech.Synthesis.SpeechSynthesizer;"
-                  f"$s.SelectVoice('{self.voice}');"
-                  f"$s.SetOutputToWaveFile('{wav}');"
-                  f"$s.Speak((Get-Content -Raw -Encoding UTF8 '{txt}'));$s.Dispose()")
+                  f"$s.SelectVoice({self._quote(self.voice)});"
+                  f"$s.SetOutputToWaveFile({self._quote(wav)});"
+                  f"$s.Speak((Get-Content -Raw -Encoding UTF8 -LiteralPath {self._quote(txt)}));$s.Dispose()")
             try:
-                r = subprocess.run(["powershell", "-NoProfile", "-NonInteractive", "-Command", ps],
-                                   capture_output=True, timeout=self.timeout_s)
+                r = subprocess.run([self._powershell(), "-NoProfile", "-NonInteractive", "-Command", ps],
+                                   capture_output=True, timeout=self.timeout_s, shell=False)
             except subprocess.TimeoutExpired as e:
                 raise TTSError("Windows 음성 합성이 시간 안에 끝나지 않았어요.", str(e)) from e
             if r.returncode != 0 or not wav.exists():

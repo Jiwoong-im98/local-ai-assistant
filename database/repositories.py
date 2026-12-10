@@ -113,7 +113,7 @@ class ConversationRepository:
 
 _SUMMARY_SQL = (
     "SELECT c.id, c.title, c.created_at, c.updated_at, c.model, COUNT(m.id) AS message_count "
-    "FROM conversations c LEFT JOIN messages m ON m.conversation_id = c.id")
+    "FROM conversations c LEFT JOIN messages m ON m.conversation_id = c.id AND m.role IN ('user', 'assistant')")
 
 
 def _summary(row) -> ConversationSummary:

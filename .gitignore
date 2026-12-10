@@ -3,9 +3,9 @@ __pycache__/
 *.py[cod]
 .venv/
 .pytest_cache/
-build/
+# 패키징 결과물만 제외 (build/의 spec·스크립트는 추적)
+build/_work/
 dist/
-*.spec
 
 # 비밀·로컬 데이터
 .env

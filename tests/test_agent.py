@@ -377,7 +377,7 @@ def test_agent_plain_chat_and_cancel():
 
 # ------------------------------------------------------------------ Assistant 연동
 
-def test_assistant_with_agent_records_only_user_and_answer(db):
+def test_assistant_with_agent_records_user_tool_trace_and_answer(db):
     calls = Calls()
     reg = make_registry(calls)
     router, hist = router_for(reg, db)
@@ -388,7 +388,19 @@ def test_assistant_with_agent_records_only_user_and_answer(db):
     r = a.send_text("볼륨 30", on_tool=seen.append)
     assert r.text == "30으로 맞췄어요." and [o.tool_name for o in a.last_tool_outcomes] == ["set_volume"]
     assert seen == a.last_tool_outcomes
-    assert [(m.role, m.content) for m in a.conversation.messages] == [("user", "볼륨 30"), ("assistant", "30으로 맞췄어요.")]
+    from memory.conversation import describe_tool_record
+    stored = a.conversation.messages
+    assert [m.role for m in stored] == ["user", "tool", "assistant"]     # 도구 호출 과정도 기록 (Phase 8)
+    assert describe_tool_record(stored[1].content)[:2] == ("set_volume", "success")
+    assert a.list_conversations()[0].message_count == 2                    # 목록의 개수는 대화만
+    # 다음 턴 문맥에 tool_call + 결과가 들어간다
+    llm.responses = [ChatResult("네.")]
+    a.send_text("고마워")
+    ctx = llm.requests[-1][0]
+    roles = [m.role for m in ctx]
+    assert roles == ["system", "user", "assistant", "tool", "assistant", "user"]
+    assert ctx[2].tool_calls[0].name == "set_volume" and ctx[2].tool_calls[0].arguments == {"level": 30}
+    assert '"status": "success"' in ctx[3].content
     assert hist.recent()[0].conversation_id == a.current_conversation_id
     assert llm.requests[0][0][0].content.endswith(TOOL_RULES)
 

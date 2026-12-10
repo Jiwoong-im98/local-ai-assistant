@@ -88,7 +88,16 @@ def format_tool_outcome(o: "ToolOutcome") -> str:
     return f"  {_OUTCOME_ICON.get(o.outcome.value, '?')} [{o.tool_name}] {o.message}"
 
 
+def tool_line(content: str) -> str:
+    """저장된 도구 기록(JSON)을 '✓ [도구] 결과' 한 줄로."""
+    from memory.conversation import describe_tool_record
+    name, status, message = describe_tool_record(content)
+    return f"{_OUTCOME_ICON.get(status, '?')} [{name}] {message}"
+
+
 def format_message(m: StoredMessage) -> str:
+    if m.role == "tool":
+        return f"[{m.created_at[11:16]}]     {tool_line(m.content)}"
     who = {"user": "나", "assistant": "비서"}.get(m.role, m.role)
     return f"[{m.created_at[11:16]}] {who}> {m.content}{STATUS_LABEL.get(m.status, '')}"
 

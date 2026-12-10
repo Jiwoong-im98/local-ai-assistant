@@ -19,7 +19,7 @@
 4. spec §15 MVP 체크리스트 점검.
 
 ## Outputs
-- Code: security/, tests/, README.md, requirements.txt, build/
+- Code: security/, tests/, README.md, requirements.txt, build/, .gitignore (빌드 설정은 추적·결과물만 제외), voice/tts_engine.py (보안 점검: SAPI 호출 경로·음성 이름 검증), core/assistant.py · memory/conversation.py · database/repositories.py · gui/main_window.py · app/main.py (출시 점검에서 찾은 버그: 대화 기록에 도구 호출 과정 저장), app/config.py (패키지 실행 시 .env·data를 exe 옆에)
 - release-report.md -> output/
 - check.md -> output/
 

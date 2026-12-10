@@ -2,10 +2,19 @@
 from __future__ import annotations
 
 import os
+import sys
 from dataclasses import dataclass, fields
 from pathlib import Path
 
-PROJECT_ROOT = Path(__file__).resolve().parent.parent
+
+def _project_root() -> Path:
+    """소스 실행: 저장소 폴더. PyInstaller 패키지 실행: exe가 있는 폴더 (.env·data/를 exe 옆에 둔다)."""
+    if getattr(sys, "frozen", False):
+        return Path(sys.executable).resolve().parent
+    return Path(__file__).resolve().parent.parent
+
+
+PROJECT_ROOT = _project_root()
 
 
 @dataclass(frozen=True)

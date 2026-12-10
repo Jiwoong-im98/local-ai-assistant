@@ -92,8 +92,10 @@ class Assistant:
                     result = self.client.chat(messages, on_token=on_token, on_thinking=on_thinking,
                                               cancel=cancel)
             except AssistantError as e:
+                self._record_tools(model)
                 self.conversation.record_assistant(e.user_message, "error", model=model)
                 raise
+            self._record_tools(model)
             st = result.stats
             self.conversation.record_assistant(
                 result.text, "cancelled" if result.cancelled else "ok", model=model,
@@ -102,6 +104,13 @@ class Assistant:
             return result
         finally:
             self._busy.release()
+
+    def _record_tools(self, model: str | None) -> None:
+        """이번 턴에 처리한 도구 호출을 대화 기록에 남긴다 (다음 턴 문맥에 들어감)."""
+        from memory.conversation import tool_record
+        for out in self.last_tool_outcomes:
+            self.conversation.record_tool(tool_record(out.tool_name, out.args or out.raw_args, out.to_llm_content()),
+                                          model=model)
 
     def _collect(self, on_tool):
         def cb(out) -> None:

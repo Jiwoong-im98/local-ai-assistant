@@ -23,6 +23,7 @@ from gui.task_widget import TaskWidget
 from gui.voice_widget import VoiceWidget
 from llm.errors import AssistantError
 from llm.ollama_client import ChatResult
+from memory.conversation import describe_tool_record
 
 log = logging.getLogger(__name__)
 
@@ -407,6 +408,10 @@ class MainWindow(QMainWindow):
             return
         self.chat.view.clear()
         for m in messages:
+            if m.role == "tool":
+                name, status, message = describe_tool_record(m.content)
+                self.chat.view.add(f"{TOOL_ICON.get(status, '?')} [{name}] {message}", "tool")
+                continue
             kind = "user" if m.role == "user" else "assistant"
             text = ("🎙 " if m.input_mode == "voice" and m.role == "user" else "") + m.content
             if m.status != "ok":

@@ -345,3 +345,15 @@ def test_real_no_save_without_request(db):
     for text in ["나 판교에서 일해", "요즘 고양이 키우는 게 재밌어", "지금 몇 시야?"]:
         a.send_text(text)
     assert a.memory.list() == []        # 부탁하지 않으면 저장 안 됨 (LLM이 시도해도 코드에서 거부)
+
+
+def test_mic_device_setting_saved_and_validated(db):
+    from database.settings import SettingsRepository
+    s = SettingsRepository(db)
+    s.set("mic_device", "마이크 배열(디지털 마이크용 인텔® 스마트 사운드 기술)")
+    assert s.get("mic_device").startswith("마이크 배열")
+    s.set("mic_device", "")                       # 빈 값 = Windows 기본 장치
+    assert s.get("mic_device") == ""
+    for bad in ("a\nb", "x" * 201):
+        with pytest.raises(ValueError):
+            s.set("mic_device", bad)

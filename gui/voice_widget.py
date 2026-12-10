@@ -2,7 +2,9 @@
 from __future__ import annotations
 
 from PySide6.QtCore import Qt, Signal
-from PySide6.QtWidgets import QHBoxLayout, QLabel, QPushButton, QSizePolicy, QWidget
+import math
+
+from PySide6.QtWidgets import QHBoxLayout, QLabel, QProgressBar, QPushButton, QSizePolicy, QWidget
 
 from gui import theme as T
 
@@ -25,11 +27,20 @@ class VoiceWidget(QWidget):
         self.device_label.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Preferred)
         self.device_label.setAlignment(Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter)
         self.state_label.setFont(T.font("hud", 13, bold=True, spacing=1.5))
+        self.meter = QProgressBar()          # 녹음 중 입력 크기 (마이크가 소리를 받는지 바로 보임)
+        self.meter.setRange(0, 100)
+        self.meter.setTextVisible(False)
+        self.meter.setFixedSize(120, 8)
+        self.meter.setToolTip("마이크 입력 크기")
+        self.meter.setStyleSheet(f"QProgressBar {{ background:{T.PANEL_2}; border:1px solid {T.LINE}; border-radius:2px; }}"
+                                 f"QProgressBar::chunk {{ background:{T.CYAN}; }}")
+        self.meter.setVisible(False)
         lay = QHBoxLayout(self)
         lay.setContentsMargins(4, 6, 4, 2)
         lay.setSpacing(14)
         lay.addWidget(self.button)
         lay.addWidget(self.state_label)
+        lay.addWidget(self.meter)
         lay.addStretch(1)
         lay.addWidget(self.device_label)
         self.button.pressed.connect(self.ptt_pressed.emit)
@@ -41,6 +52,19 @@ class VoiceWidget(QWidget):
         self.state_label.setText(f"● {state}" + (f"  ·  {code}" if code else ""))
         self.state_label.setStyleSheet(f"color:{color};")
         self.button.setDown(state == "녹음 중")
+        self.meter.setVisible(state == "녹음 중")
+        if state != "녹음 중":
+            self.meter.setValue(0)
+
+    @staticmethod
+    def level_percent(rms: float) -> int:
+        """RMS → 0~100 (-60dBFS = 0, 0dBFS = 100)."""
+        if rms <= 1e-6:
+            return 0
+        return max(0, min(100, int((20 * math.log10(rms) + 60) / 60 * 100)))
+
+    def set_level(self, rms: float) -> None:
+        self.meter.setValue(self.level_percent(rms))
 
     def set_devices(self, text: str) -> None:
         self.device_label.setText(f"MIC  {text}" if text else "")

@@ -29,19 +29,37 @@ def _mic_error(e: Exception) -> MicrophoneError:
     return MicrophoneError(msg, f"{type(e).__name__}: {e}")
 
 
+def resolve_device(device: int | str | None) -> int | str | None:
+    """장치 이름을 기본 호스트 API(MME)의 번호로 바꾼다. 같은 이름이 드라이버별로 여러 개라 이름만으로는 모호하다."""
+    if not isinstance(device, str) or not device.strip():
+        return device if isinstance(device, int) else None
+    if device.isdigit():
+        return int(device)
+    try:
+        sd = _sd()
+        api = getattr(sd.default, "hostapi", 0)
+        for i, d in enumerate(sd.query_devices()):
+            if d["max_input_channels"] > 0 and d["hostapi"] == api and d["name"] == device:
+                return i
+    except Exception:  # noqa: BLE001
+        pass
+    return device
+
+
 class Recorder:
     """start() ~ stop() 사이의 마이크 입력을 16kHz 모노로 모은다."""
 
     def __init__(self, sample_rate: int = STT_SAMPLE_RATE, device: int | str | None = None,
                  max_seconds: float = 30.0) -> None:
         self.sample_rate = sample_rate
-        self.device = device
+        self.device = resolve_device(device)
         self.max_seconds = max_seconds
         self._chunks: list[np.ndarray] = []
         self._stream = None
         self._lock = threading.Lock()
         self._frames = 0
         self.truncated = False
+        self.level = 0.0            # 녹음 중 최근 입력 크기 (RMS, 화면 막대용)
 
     @property
     def recording(self) -> bool:
@@ -62,14 +80,16 @@ class Recorder:
             if self._frames >= self.max_seconds * self.sample_rate:
                 self.truncated = True
                 return
-            self._chunks.append(indata[:, 0].copy())
+            chunk = indata[:, 0].copy()
+            self._chunks.append(chunk)
             self._frames += frames
+            self.level = float(np.sqrt(np.mean(chunk * chunk))) if len(chunk) else 0.0
 
     def start(self) -> None:
         if self._stream is not None:
             return
         sd = _sd()
-        self._chunks, self._frames, self.truncated = [], 0, False
+        self._chunks, self._frames, self.truncated, self.level = [], 0, False, 0.0
         try:
             self._stream = sd.InputStream(samplerate=self.sample_rate, channels=1, dtype="float32",
                                           device=self.device, callback=self._callback)
@@ -89,6 +109,35 @@ class Recorder:
         with self._lock:
             data = np.concatenate(self._chunks) if self._chunks else np.zeros(0, dtype=np.float32)
         return AudioClip(data, self.sample_rate)
+
+
+    def set_device(self, device: int | str | None) -> None:
+        """입력 장치를 바꾼다 (녹음 중이 아닐 때). None이면 Windows 기본 장치."""
+        if self._stream is not None:
+            raise RuntimeError("녹음 중에는 마이크를 바꿀 수 없어요")
+        self.device = resolve_device(device)
+
+    def measure(self, seconds: float = 1.5) -> tuple[float, float]:
+        """잠깐 녹음해서 (RMS, 최대값)을 잰다. 마이크 테스트용, 녹음 내용은 버린다."""
+        self.start()
+        time.sleep(seconds)
+        return self.stop().level()
+
+
+def list_input_devices() -> list[str]:
+    """기본 호스트 API(MME)의 입력 장치 이름 (중복 제거). 실패하면 빈 목록."""
+    try:
+        sd = _sd()
+        api = getattr(sd.default, "hostapi", 0)
+        names = []
+        for d in sd.query_devices():
+            if d["max_input_channels"] > 0 and d["hostapi"] == api and "사운드 매퍼" not in d["name"] \
+                    and "Sound Mapper" not in d["name"] and d["name"] not in names:
+                names.append(d["name"])
+        return names
+    except Exception as e:  # noqa: BLE001
+        log.warning("입력 장치 목록 실패: %s", type(e).__name__)
+        return []
 
 
 class Player:

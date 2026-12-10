@@ -14,7 +14,7 @@ from typing import Callable
 
 from llm.errors import AssistantError
 from llm.ollama_client import ChatResult
-from voice.audio import AudioClip, NoSpeechError, Transcript
+from voice.audio import SILENT_PEAK, AudioClip, NoSpeechError, SilentInputError, Transcript
 from voice.speaker import Speaker
 from voice.tts_engine import SentenceSplitter
 
@@ -100,6 +100,12 @@ class VoiceManager:
 
     # ------------------------------------------------------------------ 녹음
 
+    def _mic_name(self) -> str:
+        try:
+            return self.recorder.check_device()
+        except Exception:  # noqa: BLE001
+            return ""
+
     def start_recording(self) -> None:
         if not self._busy.acquire(blocking=False):
             raise RuntimeError("음성 처리 중입니다")
@@ -132,8 +138,11 @@ class VoiceManager:
         ms = lambda: (time.perf_counter() - t0) * 1000  # noqa: E731
         try:
             self._set(VoiceState.TRANSCRIBING)
+            rms, peak = clip.level()
+            if clip.duration_s >= self.min_audio_s and peak < SILENT_PEAK:
+                raise SilentInputError(self._mic_name(), f"{clip.duration_s:.2f}s, 무음 입력 rms={rms:.6f} peak={peak:.6f}")
             if clip.duration_s < self.min_audio_s or not self.vad.has_speech(clip):
-                raise NoSpeechError(f"{clip.duration_s:.2f}s, 음성 구간 없음")
+                raise NoSpeechError(f"{clip.duration_s:.2f}s, 음성 구간 없음 rms={rms:.4f} peak={peak:.4f}")
             turn.timings["vad_ms"] = ms()
             turn.transcript = self.stt.transcribe(clip)
             turn.timings["stt_ms"] = ms()

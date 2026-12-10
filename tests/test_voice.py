@@ -204,6 +204,50 @@ def test_no_speech_skips_stt_and_llm():
     assert p["assistant"].calls == [] and VoiceState.ERROR in states and states[-1] == VoiceState.IDLE
 
 
+def test_silent_microphone_is_reported_as_device_problem():
+    """마이크가 사실상 0만 보내면 '가까이서 말하라'가 아니라 장치 문제로 알린다 (G321 음소거 실측 peak 3e-5)."""
+    from voice.audio import SilentInputError
+    vm, _, p = manager()
+    silent = AudioClip(np.full(SR, 1.5e-5, dtype=np.float32), SR)
+    turn = vm.process(silent)
+    assert isinstance(turn.error, SilentInputError) and "음소거" in turn.error.user_message
+    assert p["assistant"].calls == []
+    quiet_room = AudioClip((np.random.default_rng(0).standard_normal(SR) * 0.003).astype(np.float32), SR)
+    vm2, _, _ = manager(vad=FakeVAD(speech=False))
+    err = vm2.process(quiet_room).error
+    assert isinstance(err, NoSpeechError) and not isinstance(err, SilentInputError)   # 조용한 방은 그대로
+
+
+def test_clip_level_and_recorder_meter():
+    assert AudioClip(np.zeros(0, dtype=np.float32), SR).level() == (0.0, 0.0)
+    rms, peak = tone().level()
+    assert 0.2 < rms < 0.22 and abs(peak - 0.3) < 1e-3
+    from voice.microphone import Recorder
+    r = Recorder()
+    r._callback(np.full((160, 1), 0.5, dtype=np.float32), 160, None, None)
+    assert abs(r.level - 0.5) < 1e-6
+
+
+def test_resolve_device_prefers_default_host_api(monkeypatch):
+    import voice.microphone as mic
+
+    class FakeSD:
+        class default:
+            hostapi = 0
+
+        @staticmethod
+        def query_devices():
+            return [{"name": "출력", "max_input_channels": 0, "hostapi": 0},
+                    {"name": "마이크 A", "max_input_channels": 2, "hostapi": 1},
+                    {"name": "마이크 A", "max_input_channels": 2, "hostapi": 0},
+                    {"name": "Microsoft 사운드 매퍼 - Input", "max_input_channels": 2, "hostapi": 0}]
+    monkeypatch.setattr(mic, "_sd", lambda: FakeSD)
+    assert mic.resolve_device("마이크 A") == 2
+    assert mic.resolve_device("7") == 7 and mic.resolve_device("") is None and mic.resolve_device(None) is None
+    assert mic.resolve_device("없는 장치") == "없는 장치"
+    assert mic.list_input_devices() == ["마이크 A"]
+
+
 def test_empty_transcript_is_no_speech():
     vm, _, p = manager(stt=FakeSTT(text=""))
     assert isinstance(vm.process(tone()).error, NoSpeechError)

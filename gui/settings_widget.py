@@ -5,17 +5,20 @@
 from __future__ import annotations
 
 from PySide6.QtCore import Qt, Signal
-from PySide6.QtWidgets import (QAbstractItemView, QCheckBox, QComboBox, QFormLayout, QGroupBox, QHeaderView, QLabel,
-                               QListWidget, QPushButton, QScrollArea, QTableWidget, QTableWidgetItem, QVBoxLayout,
-                               QWidget)
+from PySide6.QtWidgets import (QAbstractItemView, QCheckBox, QComboBox, QFormLayout, QGroupBox, QHBoxLayout,
+                               QHeaderView, QLabel, QListWidget, QPushButton, QScrollArea, QTableWidget,
+                               QTableWidgetItem, QVBoxLayout, QWidget)
 
 VOICES = [f"F{i}" for i in range(1, 6)] + [f"M{i}" for i in range(1, 6)]
+DEFAULT_MIC = "Windows 기본 장치"
 
 
 class SettingsWidget(QWidget):
     apply_requested = Signal(dict)   # {"model": str, "tts_voice": str, "tts_for_text": bool}
     refresh_models = Signal()
     tool_changed = Signal(str, bool, bool)   # (도구, 사용, 항상 승인)
+    mic_selected = Signal(str)               # 장치 이름, "" = Windows 기본
+    mic_test_requested = Signal()
 
     def __init__(self) -> None:
         super().__init__()
@@ -41,8 +44,19 @@ class SettingsWidget(QWidget):
         f2.addRow("", self.tts_for_text)
         self.stt_label = QLabel("-")
         self.mic_label = QLabel("-")
+        self.mic = QComboBox()
+        self.mic.addItem(DEFAULT_MIC)
+        self.mic_test_btn = QPushButton("마이크 테스트")
+        self.mic_test_btn.setToolTip("1.5초 동안 녹음해서 소리가 들어오는지 봅니다. 누른 뒤 말해 보세요.")
+        self.mic_result = QLabel("")
+        self.mic_result.setWordWrap(True)
+        mic_row = QHBoxLayout()
+        mic_row.addWidget(self.mic, 1)
+        mic_row.addWidget(self.mic_test_btn)
         f2.addRow("음성 인식", self.stt_label)
-        f2.addRow("마이크", self.mic_label)
+        f2.addRow("마이크 선택", mic_row)
+        f2.addRow("", self.mic_result)
+        f2.addRow("사용 중인 마이크", self.mic_label)
 
         safety = QGroupBox("권한·허용 범위 (안전을 위해 화면에서는 바꿀 수 없어요. 바꾸려면 .env)")
         f3 = QFormLayout(safety)
@@ -89,6 +103,35 @@ class SettingsWidget(QWidget):
         outer.addWidget(scroll)
         self.apply_btn.clicked.connect(self._apply)
         self.model_refresh.clicked.connect(self.refresh_models.emit)
+        self._loading_mics = False
+        self.mic.currentIndexChanged.connect(self._mic_changed)
+        self.mic_test_btn.clicked.connect(self.mic_test_requested.emit)
+
+    def set_mics(self, names: list[str], current: str) -> None:
+        """입력 장치 목록. current: 저장된 이름 ("" = 기본)."""
+        self._loading_mics = True
+        self.mic.clear()
+        self.mic.addItem(DEFAULT_MIC)
+        items = list(names)
+        if current and current not in items:
+            items.append(current)       # 지금 연결 안 된 장치도 선택값으로 보여 줌
+        self.mic.addItems(items)
+        self.mic.setCurrentText(current or DEFAULT_MIC)
+        self._loading_mics = False
+
+    def selected_mic(self) -> str:
+        text = self.mic.currentText()
+        return "" if text == DEFAULT_MIC else text
+
+    def _mic_changed(self, _i: int) -> None:
+        if not self._loading_mics:
+            self.mic_selected.emit(self.selected_mic())
+
+    def show_mic_result(self, text: str, tone: str) -> None:
+        from gui import theme as T
+        color = {"ok": T.GREEN, "warn": T.AMBER, "bad": T.RED}.get(tone, T.MUTED)
+        self.mic_result.setStyleSheet(f"color:{color};")
+        self.mic_result.setText(text)
 
     def set_models(self, models: list[str], current: str) -> None:
         self.model.clear()

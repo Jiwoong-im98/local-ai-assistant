@@ -127,6 +127,7 @@ class ChatView(QScrollArea):
                 while lay.count():
                     w = lay.takeAt(0).widget()
                     if w is not None:
+                        w.hide()          # 실제 삭제 전까지 남아 겹쳐 보이지 않게
                         w.deleteLater()
                 lay.deleteLater()
         self.bubbles.clear()

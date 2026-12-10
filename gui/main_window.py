@@ -9,7 +9,7 @@ from __future__ import annotations
 import logging
 from typing import Callable
 
-from PySide6.QtCore import QByteArray, QEvent, QObject, Qt
+from PySide6.QtCore import QByteArray, Qt, QTimer
 from PySide6.QtGui import QCloseEvent
 from PySide6.QtWidgets import (QApplication, QHBoxLayout, QInputDialog, QLabel, QListWidget, QListWidgetItem,
                                QMainWindow, QMessageBox, QPushButton, QSplitter, QTabWidget, QVBoxLayout, QWidget)
@@ -37,25 +37,6 @@ TOOL_MOOD = {"success": ("cheer", "해냈어요!"), "unverified": ("curious", "�
 
 TOOL_ICON = {"success": "✓", "unverified": "≈", "failed": "✗", "error": "✗", "timeout": "⏱",
              "unknown_tool": "⛔", "invalid_args": "⛔", "denied": "🚫", "cancelled": "–"}
-
-
-class _PttKeyFilter(QObject):
-    """창이 활성일 때 F9를 누르고 있는 동안 녹음 (키 반복 무시)."""
-
-    def __init__(self, window: "MainWindow") -> None:
-        super().__init__(window)
-        self.window = window
-
-    def eventFilter(self, obj, ev) -> bool:  # noqa: N802
-        if ev.type() in (QEvent.Type.KeyPress, QEvent.Type.KeyRelease) and ev.key() == Qt.Key.Key_F9:
-            if ev.isAutoRepeat() or not self.window.isActiveWindow():
-                return ev.isAutoRepeat()
-            if ev.type() == QEvent.Type.KeyPress:
-                self.window.start_recording()
-            else:
-                self.window.stop_recording()
-            return True
-        return False
 
 
 class MainWindow(QMainWindow):
@@ -183,11 +164,14 @@ class MainWindow(QMainWindow):
         self.settings.apply_requested.connect(self.apply_settings)
         self.settings.refresh_models.connect(self.load_models)
         self.settings.tool_changed.connect(self.change_tool)
+        self.settings.mic_selected.connect(self.change_mic)
+        self.settings.mic_test_requested.connect(self.test_mic)
+        self._mic_testing = False
+        self._level_timer = QTimer(self)        # 녹음 중 입력 크기 막대
+        self._level_timer.timeout.connect(self._show_level)
         self.memories.add_requested.connect(self.add_memory)
         self.memories.edit_requested.connect(self.edit_memory)
         self.memories.delete_requested.connect(self.delete_memory)
-        self._key_filter = _PttKeyFilter(self)
-        QApplication.instance().installEventFilter(self._key_filter)
 
         # ---- 초기 상태
         self.settings.set_values(voice=self.tts_voice, tts_for_text=self.tts_for_text)
@@ -329,7 +313,7 @@ class MainWindow(QMainWindow):
             self.voice_w.set_state("대기")
 
     def start_recording(self) -> None:
-        if self.voice is None or self.recording or self.bridge.busy:
+        if self.voice is None or self.recording or self.bridge.busy or self._mic_testing:
             return
         self.character.wake()
         try:
@@ -341,11 +325,17 @@ class MainWindow(QMainWindow):
             self.statusBar().showMessage(str(e), 4000)
             return
         self.recording = True
+        self._level_timer.start(60)
+
+    def _show_level(self) -> None:
+        if self.voice is not None and self.recording:
+            self.voice_w.set_level(getattr(self.voice.recorder, "level", 0.0))
 
     def stop_recording(self) -> None:
         if not self.recording:
             return
         self.recording = False
+        self._level_timer.stop()
         clip = self.voice.stop_recording()
         if clip.duration_s < 0.3:
             self.statusBar().showMessage("너무 짧아요. 버튼을 누른 채로 말씀해 주세요.", 4000)
@@ -414,8 +404,56 @@ class MainWindow(QMainWindow):
                 self.settings.mic_label.setText(e.user_message)
             self.voice_w.set_devices(self.settings.mic_label.text())
             self.readout.set("mic", self.settings.mic_label.text())
+            self.refresh_mics()
+        elif tag == "mic_test":
+            self._mic_testing = False
+            self.settings.mic_test_btn.setEnabled(True)
+            if err is not None:
+                msg = err.user_message if isinstance(err, AssistantError) else str(err)
+                self.settings.show_mic_result(msg, "bad")
+            else:
+                self.settings.show_mic_result(*mic_verdict(*result))
         elif tag == "voice_change" and err is not None:
             self._show_error(err)
+
+    # ------------------------------------------------------------------ 마이크 (고르기·테스트)
+
+    def refresh_mics(self) -> None:
+        from voice.microphone import Recorder, list_input_devices
+        saved = self.saved.get("mic_device")
+        current = saved if saved is not None else (getattr(self.cfg, "mic_device", "") or "")
+        recorder = getattr(self.voice, "recorder", None)
+        # 실제 Recorder일 때만 오디오 장치를 조회한다 (가짜 음성 엔진을 쓰는 테스트에서는 하드웨어를 건드리지 않음)
+        names = list_input_devices() if isinstance(recorder, Recorder) else getattr(recorder, "device_names", [])
+        self.settings.set_mics(names, current)
+
+    def change_mic(self, name: str) -> None:
+        if self.voice is None:
+            return
+        if self.recording or self.bridge.busy or self._mic_testing:
+            self.settings.show_mic_result("지금은 바꿀 수 없어요. 처리가 끝난 뒤 다시 골라 주세요.", "warn")
+            return
+        try:
+            self.voice.recorder.set_device(name or None)
+            label = self.voice.recorder.check_device()
+        except AssistantError as e:
+            self.settings.show_mic_result(e.user_message, "bad")
+            return
+        self.saved["mic_device"] = name
+        self._save_settings({"mic_device": name})
+        self.settings.mic_label.setText(label)
+        self.voice_w.set_devices(label)
+        self.readout.set("mic", label)
+        self.settings.show_mic_result(f"'{label}'로 바꿨어요 (저장됨). '마이크 테스트'로 확인해 보세요.", "ok")
+
+    def test_mic(self) -> None:
+        if self.voice is None or self.recording or self.bridge.busy or self._mic_testing:
+            self.settings.show_mic_result("지금은 테스트할 수 없어요.", "warn")
+            return
+        self._mic_testing = True
+        self.settings.mic_test_btn.setEnabled(False)
+        self.settings.show_mic_result("녹음 중… 지금 말해 보세요 (1.5초)", "warn")
+        self.bridge.run_job("mic_test", lambda: self.voice.recorder.measure(1.5))
 
     # ------------------------------------------------------------------ 대화 기록
 
@@ -566,6 +604,24 @@ class MainWindow(QMainWindow):
 
     # ------------------------------------------------------------------ 종료
 
+    # F9 누르고 있는 동안 녹음 (창이 활성일 때). 입력창·버튼은 F9를 쓰지 않아 창까지 올라온다.
+    # 앱 전체 이벤트 필터는 모든 이벤트마다 Python을 거쳐, HUD 애니메이션과 겹치면 PySide가 드물게 죽었다.
+    def keyPressEvent(self, e) -> None:  # noqa: N802
+        if e.key() == Qt.Key.Key_F9:
+            if not e.isAutoRepeat():
+                self.start_recording()
+            e.accept()
+            return
+        super().keyPressEvent(e)
+
+    def keyReleaseEvent(self, e) -> None:  # noqa: N802
+        if e.key() == Qt.Key.Key_F9:
+            if not e.isAutoRepeat():
+                self.stop_recording()
+            e.accept()
+            return
+        super().keyReleaseEvent(e)
+
     # 창이 좁으면 오른쪽 코어 패널, 더 좁으면 대화 기록 패널을 숨긴다 (작은 노트북 화면)
     CORE_MIN_WIDTH = 1100
     SIDE_MIN_WIDTH = 860
@@ -583,8 +639,21 @@ class MainWindow(QMainWindow):
             self.voice.stop_speaking()
         for d in list(self._pending_dialogs):
             d.reject()
-        QApplication.instance().removeEventFilter(self._key_filter)
         super().closeEvent(e)
+
+
+def mic_verdict(rms: float, peak: float) -> tuple[str, str]:
+    """마이크 테스트 결과 → (문구, 색 종류)."""
+    import math
+
+    from voice.audio import SILENT_PEAK
+    if peak < SILENT_PEAK:
+        return ("✗ 소리가 전혀 들어오지 않아요. 헤드셋 마이크 음소거, Windows 입력 볼륨을 확인하거나 "
+                "다른 마이크를 골라 주세요.", "bad")
+    db = 20 * math.log10(max(peak, 1e-9))
+    if peak < 0.05:
+        return (f"≈ 아주 작게 들어와요 (최대 {db:.0f} dB). 말하지 않았다면 정상이에요. 말하면서 다시 해 보세요.", "warn")
+    return f"✓ 소리가 잘 들어와요 (최대 {db:.0f} dB).", "ok"
 
 
 def _set_tts_voice(tts, voice: str) -> None:

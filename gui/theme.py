@@ -139,7 +139,14 @@ QMenu::item:selected {{ background:#11405c; }}
 
 
 def apply(app: QApplication) -> None:
-    """앱 전체에 팔레트·글꼴·스타일시트를 적용한다 (대화 상자 포함)."""
+    """앱 전체에 팔레트·글꼴·스타일시트를 적용한다 (대화 상자 포함). 앱당 한 번만.
+
+    다시 적용하면 Qt가 살아 있는 모든 위젯을 다시 꾸미는데, 삭제 대기 중인 창이 있으면 비정상 종료할 수 있다
+    (GUI 테스트에서 창을 여러 개 만들 때 실측).
+    """
+    if app.property("gora_theme_applied"):
+        return
+    app.setProperty("gora_theme_applied", True)
     pal = QPalette()
     for role, c in ((QPalette.ColorRole.Window, BG), (QPalette.ColorRole.WindowText, TEXT),
                     (QPalette.ColorRole.Base, PANEL_2), (QPalette.ColorRole.AlternateBase, PANEL),

@@ -125,6 +125,16 @@ def make(qapp, tmp_path):
         win.close()
         wait_until(lambda: not win.bridge.busy, 5)
         db.close()
+        dispose(win)
+
+
+def dispose(widget) -> None:
+    """창을 Qt 이벤트 루프의 안전한 시점에 지운다. 닫기만 하고 두면 Python GC가 아무 때나(애니메이션 타이머
+    처리 도중에도) C++ 객체를 지워 비정상 종료할 수 있다 (HUD 개편 후 실측)."""
+    from PySide6.QtCore import QCoreApplication, QEvent
+    widget.deleteLater()
+    QCoreApplication.sendPostedEvents(None, QEvent.Type.DeferredDelete)
+    QApplication.processEvents()
 
 
 # ------------------------------------------------------------------ 텍스트 대화
@@ -331,20 +341,23 @@ def test_voice_ptt_states_and_reply(qapp, tmp_path):
         assert a.conversation.messages[0].input_mode == "voice"
         assert any("첫 소리 1.4s" in t for t in win.chat.view.texts("info"))
         # F9 누르고 있기
-        QApplication.sendEvent(win, QKeyEvent(QEvent.Type.KeyPress, Qt.Key.Key_F9, Qt.KeyboardModifier.NoModifier))
-        win.activateWindow()
-        win._key_filter.eventFilter(win, QKeyEvent(QEvent.Type.KeyPress, Qt.Key.Key_F9, Qt.KeyboardModifier.NoModifier))
-        if win.isActiveWindow():
-            assert win.voice.recording
-            win._key_filter.eventFilter(win, QKeyEvent(QEvent.Type.KeyRelease, Qt.Key.Key_F9,
-                                                       Qt.KeyboardModifier.NoModifier))
-            assert wait_until(lambda: not bridge.busy, 5)
+        # 입력창에 보낸 F9가 창까지 올라와 녹음을 시작·끝낸다 (자동 반복은 무시)
+        QApplication.sendEvent(win.chat.input, QKeyEvent(QEvent.Type.KeyPress, Qt.Key.Key_F9,
+                                                         Qt.KeyboardModifier.NoModifier))
+        assert win.voice.recording and win.recording
+        QApplication.sendEvent(win.chat.input, QKeyEvent(QEvent.Type.KeyPress, Qt.Key.Key_F9,
+                                                         Qt.KeyboardModifier.NoModifier, "", True))
+        QApplication.sendEvent(win.chat.input, QKeyEvent(QEvent.Type.KeyRelease, Qt.Key.Key_F9,
+                                                         Qt.KeyboardModifier.NoModifier))
+        assert not win.recording
+        assert wait_until(lambda: not bridge.busy, 5)
         # 중단 버튼은 말하기도 멈춘다
         win.cancel()
         assert win.voice.stopped_speaking >= 1
     finally:
         win.close()
         db.close()
+        dispose(win)
 
 
 def test_voice_unavailable_disables_button(make):
@@ -385,6 +398,7 @@ def test_character_follows_state(qapp):
     assert c.mood == "sleepy"
     c.wake()
     assert c.mood == "neutral"
+    dispose(c)
 
 
 def test_character_thinks_during_turn(make):
@@ -445,6 +459,7 @@ def test_settings_saved_and_restored_after_restart(qapp, tmp_path):
     qapp.processEvents()
     win.close()
     db.close()
+    dispose(win)
 
     win2, a2, db2, _ = build(tmp_path, FakeLLM(), db_name="r.db")     # 다시 켬
     try:
@@ -455,6 +470,7 @@ def test_settings_saved_and_restored_after_restart(qapp, tmp_path):
     finally:
         win2.close()
         db2.close()
+        dispose(win2)
 
 
 def test_tool_toggle_in_settings(make):

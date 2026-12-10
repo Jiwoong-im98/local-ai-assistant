@@ -44,12 +44,20 @@ def _geometry(v: str) -> str:
     return v
 
 
+def _mic(v: str) -> str:
+    """입력 장치 이름. 빈 문자열 = Windows 기본 장치."""
+    if len(v) > 200 or any(c in v for c in "\r\n\x00"):
+        raise ValueError("mic")
+    return v
+
+
 # 저장 가능한 키와 검증 함수
 SETTING_KEYS: dict[str, Callable[[str], Any]] = {
     "llm_model": _model,
     "tts_voice": _voice,
     "tts_for_text": _bool,
     "window_geometry": _geometry,   # QMainWindow.saveGeometry() base64
+    "mic_device": _mic,             # 설정 탭에서 고른 마이크 (빈 값 = 기본 장치)
 }
 
 

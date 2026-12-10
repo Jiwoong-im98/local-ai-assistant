@@ -477,7 +477,10 @@ def build_voice(cfg: Config, assistant: Assistant) -> "VoiceManager":
     from voice.vad_engine import SileroVAD
     from voice.voice_manager import VoiceManager
 
-    mic = int(cfg.mic_device) if cfg.mic_device.isdigit() else (cfg.mic_device or None)
+    # 마이크: 설정 탭에서 고른 장치(저장값) > .env MIC_DEVICE > Windows 기본. 이름은 Recorder가 장치 번호로 바꾼다
+    settings = getattr(assistant, "settings", None)
+    saved_mic = settings.get("mic_device") if settings is not None else None
+    mic = saved_mic if saved_mic is not None else (cfg.mic_device or None)
     stt = WhisperSTT(cfg.stt_model, device=cfg.stt_device, gpu_compute=cfg.stt_gpu_compute,
                      cpu_model=cfg.stt_cpu_model)
     if cfg.tts_engine == "sapi":

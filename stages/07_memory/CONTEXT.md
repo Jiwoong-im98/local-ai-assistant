@@ -1,6 +1,7 @@
 # 07_memory — 사용자 설정, 장기 기억, 작업 이력
 
 ## Inputs
+- Reference (every run): ../00_requirements/output/prd.md, ../00_requirements/output/trd.md (이 스테이지 해당 절)
 - Working (this run): ../06_gui/output/check.md
 - Working (this run): ../02_conversation_db/output/schema.md
 - Reference (every run): ../../_config/conventions.md

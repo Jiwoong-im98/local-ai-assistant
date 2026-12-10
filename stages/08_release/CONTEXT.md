@@ -1,6 +1,7 @@
 # 08_release — 보안 점검, 최적화, 통합 테스트, 패키징
 
 ## Inputs
+- Reference (every run): ../00_requirements/output/prd.md, ../00_requirements/output/trd.md (이 스테이지 해당 절)
 - Working (this run): ../07_memory/output/check.md
 - Working (this run): ../01_env_llm/output/benchmark.md
 - Working (this run): ../03_voice/output/voice-benchmark.md

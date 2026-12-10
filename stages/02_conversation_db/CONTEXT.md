@@ -1,6 +1,7 @@
 # 02_conversation_db — 멀티턴 대화를 관리하고 SQLite에 저장한다
 
 ## Inputs
+- Reference (every run): ../00_requirements/output/prd.md, ../00_requirements/output/trd.md (이 스테이지 해당 절)
 - Working (this run): ../01_env_llm/output/check.md
 - Working (this run): ../01_env_llm/output/plan.md
 - Reference (every run): ../../_config/conventions.md

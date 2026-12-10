@@ -1,6 +1,7 @@
 # 05_pc_control — 허용된 PC·미디어·웹 작업을 Tool로 수행한다
 
 ## Inputs
+- Reference (every run): ../00_requirements/output/prd.md, ../00_requirements/output/trd.md (이 스테이지 해당 절)
 - Working (this run): ../04_agent_tools/output/check.md
 - Working (this run): ../04_agent_tools/output/tool-design.md
 - Reference (every run): ../../_config/conventions.md

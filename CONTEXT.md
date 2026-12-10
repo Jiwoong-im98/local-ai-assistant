@@ -4,6 +4,7 @@
 
 | 작업 | 스테이지 / 에이전트 | 먼저 로드 |
 |---|---|---|
+| 요구사항·설계 정리, PRD/TRD 수정 | 00 / `icm-00-requirements` | stages/00_requirements/CONTEXT.md |
 | 개발환경, Ollama 연결, 모델 비교·성능 측정 | 01 / `icm-01-env-llm` | stages/01_env_llm/CONTEXT.md |
 | 멀티턴 대화 관리, SQLite 저장·조회 | 02 / `icm-02-conversation-db` | stages/02_conversation_db/CONTEXT.md |
 | 마이크, VAD, STT, TTS, Push-to-Talk | 03 / `icm-03-voice` | stages/03_voice/CONTEXT.md |

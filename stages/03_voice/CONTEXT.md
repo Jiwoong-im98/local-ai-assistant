@@ -1,6 +1,7 @@
 # 03_voice — Push-to-Talk 음성 왕복 (마이크 → VAD → STT → LLM → TTS → 재생)
 
 ## Inputs
+- Reference (every run): ../00_requirements/output/prd.md, ../00_requirements/output/trd.md (이 스테이지 해당 절)
 - Working (this run): ../02_conversation_db/output/check.md
 - Working (this run): ../01_env_llm/output/benchmark.md
 - Reference (every run): ../../_config/conventions.md

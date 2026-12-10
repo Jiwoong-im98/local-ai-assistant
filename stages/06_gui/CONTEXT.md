@@ -1,6 +1,7 @@
 # 06_gui — PySide6 GUI에서 대화·음성·작업 상태를 다룬다
 
 ## Inputs
+- Reference (every run): ../00_requirements/output/prd.md, ../00_requirements/output/trd.md (이 스테이지 해당 절)
 - Working (this run): ../05_pc_control/output/check.md
 - Reference (every run): ../../_config/conventions.md
 - Reference (spec): ../../_config/spec.md 의 §7, §10

@@ -1,6 +1,7 @@
 # 04_agent_tools — Agent와 Tool Registry로 검증된 Tool을 호출한다
 
 ## Inputs
+- Reference (every run): ../00_requirements/output/prd.md, ../00_requirements/output/trd.md (이 스테이지 해당 절)
 - Working (this run): ../03_voice/output/check.md
 - Reference (every run): ../../_config/conventions.md
 - Reference (spec): ../../_config/spec.md 의 §5.3, §6, §11.1

@@ -1,6 +1,7 @@
 # 01_env_llm — 개발 환경을 만들고 Python에서 로컬 LLM과 대화한다
 
 ## Inputs
+- Reference (every run): ../00_requirements/output/prd.md, ../00_requirements/output/trd.md (이 스테이지 해당 절)
 - Reference (every run): ../../_config/conventions.md
 - Reference (every run): ../../_config/hardware.md
 - Reference (spec): ../../_config/spec.md 의 §2, §3, §12 Phase 1

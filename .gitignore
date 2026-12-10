@@ -1,0 +1,22 @@
+# Python
+__pycache__/
+*.py[cod]
+.venv/
+.pytest_cache/
+build/
+dist/
+*.spec
+
+# 비밀·로컬 데이터
+.env
+data/
+models/
+*.db
+*.sqlite3
+
+# ICM 상태
+.icm/
+
+# 기타
+.claude/settings.local.json
+*.wav

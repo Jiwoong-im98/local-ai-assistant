@@ -1,0 +1,23 @@
+{
+  "hooks": {
+    "PreToolUse": [
+      {
+        "matcher": "Read|Glob|Grep|Edit|Write|MultiEdit|NotebookEdit|Bash",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "python -I \"$CLAUDE_PROJECT_DIR/_tools/icm_guard.py\"",
+            "timeout": 10,
+            "statusMessage": "ICM guard"
+          }
+        ]
+      }
+    ],
+    "SubagentStart": [
+      { "hooks": [ { "type": "command", "command": "python -I \"$CLAUDE_PROJECT_DIR/_tools/icm_guard.py\" subagent-start", "timeout": 10 } ] }
+    ],
+    "SubagentStop": [
+      { "hooks": [ { "type": "command", "command": "python -I \"$CLAUDE_PROJECT_DIR/_tools/icm_guard.py\" subagent-stop", "timeout": 10 } ] }
+    ]
+  }
+}

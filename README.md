@@ -7,7 +7,7 @@
 단계별 계약은 `stages/NN_*/CONTEXT.md`, 진행 상태는 `stages/NN_*/output/check.md`.
 
 ## 현재 상태
-Phase 1: 콘솔 텍스트 대화 (음성·GUI·PC 제어는 아직 없음).
+Phase 2: 콘솔 텍스트 대화 + SQLite 대화 저장·불러오기 (음성·GUI·PC 제어는 아직 없음).
 
 ## 설치 (Windows)
 
@@ -26,7 +26,7 @@ copy .env.example .env    # 필요하면 LLM_MODEL 등 수정
 .venv\Scripts\python -m app.main
 ```
 
-콘솔 명령: `/help`, `/reset`, `/model <이름>`, `/models`, `/stats`, `/exit`. 생성 중 `Ctrl+C`로 응답 중단.
+콘솔 명령: `/help`, `/new`, `/list`, `/load <번호>`, `/show`, `/delete <번호>`, `/model <이름>`, `/models`, `/stats`, `/exit`. 생성 중 `Ctrl+C`로 응답 중단. 대화는 `data/assistant.db`에 저장된다.
 
 ## 테스트
 

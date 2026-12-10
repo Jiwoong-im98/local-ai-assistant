@@ -1,7 +1,7 @@
 # TRD — Local AI Assistant
 2026-12-10
 
-- 문서 버전: 0.2 (Phase 1 실측 반영, 승인)
+- 문서 버전: 0.3 (Phase 2 구현 반영)
 - 기준: `_config/spec.md` v2.0, `prd.md` v0.1
 - 상세도: **Phase 1~2 = 구현 수준**, Phase 3~8 = 인터페이스 수준 (각 스테이지 진입 시 구체화)
 - 표기: **[제안]** = 명세서에 없는 새 결정. **[확인]** = 설치된 패키지에서 직접 확인한 사실.
@@ -145,7 +145,7 @@ AssistantError                 (사용자에게 보여줄 user_message: str 보�
 
 - 표준 `sqlite3`. ORM 없음 **[제안]** (대안: SQLAlchemy — 테이블 수가 적어 불필요).
 - 파일: `DATA_DIR/assistant.db`. `PRAGMA journal_mode=WAL; foreign_keys=ON`.
-- 연결은 스레드마다 하나 (`check_same_thread` 기본 유지), 쓰기는 `core`의 단일 경로로.
+- 연결 하나(`check_same_thread=False`)를 `RLock`으로 보호해 여러 스레드에서 쓴다 (ADR-11). 쓰기는 `core`의 단일 경로로.
 - 마이그레이션: `database/migrations/NNN_*.sql` + `schema_version` 테이블. 시작 시 미적용분 순서대로 적용.
 
 ### 4.2 스키마 (Phase 2 범위)
@@ -188,7 +188,7 @@ class ConversationRepository:
     def delete(self, conversation_id: int) -> None
 
 class ConversationManager:            # memory/conversation.py
-    def start_new(self) -> int
+    def start_new(self) -> None        # 대화는 첫 메시지 기록 때 생성 (ADR-12)
     def load(self, conversation_id: int) -> None
     def context_messages(self) -> list[ChatMessage]   # 최근 N턴, status=ok
     def record_user(self, text: str, mode: str) -> None
@@ -371,6 +371,8 @@ Phase 1 필수 테스트:
 | ADR-05 | core는 Qt 비의존, GUI 어댑터가 Signal 변환 | 콘솔·테스트 재사용 | 제안 |
 | ADR-06 | Qwen3 thinking 기본 끔 | 음성 지연 (thinking 시 첫 토큰 15~18초 실측) | 확정 |
 | ADR-09 | 기본 모델 `qwen3:4b-instruct-2507-q4_K_M` | 첫 토큰 0.04s, 84tok/s, VRAM +2.9GB, 한국어 품질 최상 (01 benchmark.md) | 확정 |
+| ADR-11 | SQLite 연결 하나 + RLock | 콘솔·GUI 워커에서 LLM 호출과 기록을 같은 스레드에서 함. 4스레드 동시 쓰기 테스트 통과 | 확정 |
+| ADR-12 | 대화는 첫 사용자 메시지 때 생성 | 빈 대화가 목록에 쌓이지 않게 | 확정 |
 | ADR-10 | 모델이 지원하지 않는 think 값은 지원 값으로 바꿔 요청, 본문에 섞인 생각은 제거 | `qwen3:4b` 태그는 thinking 전용 | 확정 |
 | ADR-07 | Pydantic v2로 Tool 인자 스키마·검증 통일 | 이미 의존성에 포함 | 제안 |
 | ADR-08 | `.env` 직접 파싱, python-dotenv 미사용 | 의존성 최소화 | 제안 |
@@ -389,4 +391,5 @@ Phase 1 필수 테스트:
 | 버전 | 날짜 | 내용 |
 |---|---|---|
 | 0.1 | 2026-12-10 | 초안 |
+| 0.3 | 2026-12-10 | Phase 2 반영: ADR-11·12, 문맥 토큰 예산은 memory/conversation.py (02 schema.md) |
 | 0.2 | 2026-12-10 | Phase 1 실측 반영: 기본 모델 확정(ADR-09), think 처리(ADR-10), §12 측정 대상 갱신 |

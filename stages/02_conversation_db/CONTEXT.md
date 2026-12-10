@@ -19,7 +19,7 @@
 5. 단위 테스트(임시 DB) + 재실행 후 대화 복원 확인.
 
 ## Outputs
-- Code: database/, memory/conversation.py, core/assistant.py, app/, tests/
+- Code: database/, memory/__init__.py, memory/conversation.py, core/__init__.py, core/assistant.py, app/, tests/
 - schema.md -> output/
 - check.md -> output/
 

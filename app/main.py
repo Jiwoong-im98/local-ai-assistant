@@ -1,4 +1,4 @@
-"""콘솔 대화 진입점 (Phase 1). 실행: .venv\\Scripts\\python -m app.main"""
+"""콘솔 대화 진입점 (Phase 1~5). 실행: .venv\\Scripts\\python -m app.main"""
 from __future__ import annotations
 
 import logging
@@ -7,20 +7,28 @@ import threading
 from logging.handlers import RotatingFileHandler
 
 from app.config import Config, load_config
+from core.assistant import Assistant
+from database.db import DatabaseError, open_database
+from database.repositories import ConversationNotFoundError, ConversationRepository, StoredMessage
 from llm.errors import AssistantError
-from llm.ollama_client import ChatMessage, ChatResult, ChatStats, OllamaClient
-from llm.prompt_manager import build_messages
+from llm.ollama_client import ChatResult, ChatStats, OllamaClient
 
 log = logging.getLogger("app")
 
 HELP = """명령:
   /help           도움말
-  /reset          대화 문맥 지우기
+  /new            새 대화 시작
+  /list           저장된 대화 목록
+  /load <번호>    저장된 대화 불러와 이어가기
+  /show           현재 대화 내용 보기
+  /delete <번호>  대화 삭제
   /model [이름]   현재 모델 보기 / 바꾸기
   /models         설치된 모델 목록
   /stats          마지막 응답 측정값
   /exit           종료
 생성 중 Ctrl+C 를 누르면 응답을 멈춥니다."""
+
+STATUS_LABEL = {"cancelled": " (중단됨)", "error": " (오류)", "ok": ""}
 
 
 def setup_logging(cfg: Config) -> None:
@@ -44,13 +52,18 @@ def format_stats(stats: ChatStats | None) -> str:
             f"로드 {stats.load_ms:.0f}ms | 전체 {stats.wall_ms:.0f}ms")
 
 
-class ConsoleChat:
-    """콘솔 멀티턴 대화. 문맥은 메모리에만 저장한다 (DB는 Phase 2)."""
+def format_message(m: StoredMessage) -> str:
+    who = {"user": "나", "assistant": "비서"}.get(m.role, m.role)
+    return f"[{m.created_at[11:16]}] {who}> {m.content}{STATUS_LABEL.get(m.status, '')}"
 
-    def __init__(self, cfg: Config, client: OllamaClient) -> None:
+
+class ConsoleChat:
+    """콘솔 멀티턴 대화. 대화는 Assistant를 통해 SQLite에 저장된다."""
+
+    def __init__(self, cfg: Config, assistant: Assistant) -> None:
         self.cfg = cfg
-        self.client = client
-        self.history: list[ChatMessage] = []
+        self.assistant = assistant
+        self.client = assistant.client
         self.last_stats: ChatStats | None = None
 
     def check_health(self) -> bool:
@@ -65,7 +78,6 @@ class ConsoleChat:
 
     def ask(self, text: str) -> None:
         """한 턴을 처리한다. 워커 스레드에서 생성하고, Ctrl+C로 취소할 수 있다."""
-        messages = build_messages(self.history, text, max_turns=self.cfg.history_max_turns)
         cancel = threading.Event()
         box: dict[str, object] = {}
         shown = {"thinking": False}
@@ -77,8 +89,8 @@ class ConsoleChat:
 
         def work() -> None:
             try:
-                box["result"] = self.client.chat(
-                    messages, on_token=lambda t: print(t, end="", flush=True),
+                box["result"] = self.assistant.send_text(
+                    text, on_token=lambda t: print(t, end="", flush=True),
                     on_thinking=on_thinking, cancel=cancel)
             except BaseException as e:  # noqa: BLE001 - 메인 스레드로 전달
                 box["error"] = e
@@ -108,10 +120,35 @@ class ConsoleChat:
             return
         result = box.get("result")
         if not isinstance(result, ChatResult) or result.cancelled:
-            print("(응답을 중단했어요. 이 턴은 문맥에 넣지 않습니다.)")
+            print("(응답을 중단했어요. 이 턴은 '중단됨'으로 저장되고 문맥에는 넣지 않습니다.)")
             return
-        self.history += [ChatMessage("user", text), ChatMessage("assistant", result.text)]
         self.last_stats = result.stats
+
+    # ------------------------------------------------------------------ 명령
+
+    def _parse_id(self, arg: str) -> int | None:
+        if not arg.isdigit():
+            print("번호를 입력해 주세요. 예: /load 3  (번호는 /list 에서 확인)")
+            return None
+        return int(arg)
+
+    def show_list(self) -> None:
+        convs = self.assistant.list_conversations(limit=20)
+        if not convs:
+            print("저장된 대화가 없어요.")
+            return
+        current = self.assistant.current_conversation_id
+        for c in convs:
+            mark = "▶" if c.id == current else " "
+            print(f"{mark} {c.id:>4}  {c.updated_at[:16].replace('T', ' ')}  "
+                  f"메시지 {c.message_count:>3}  {c.title}")
+
+    def show_messages(self, messages: list[StoredMessage], last: int | None = None) -> None:
+        shown = messages[-last:] if last else messages
+        if last and len(messages) > last:
+            print(f"… 앞의 메시지 {len(messages) - last}개 생략 (/show 로 전체 보기)")
+        for m in shown:
+            print(format_message(m))
 
     def command(self, line: str) -> bool:
         """슬래시 명령을 처리한다. 종료면 False."""
@@ -119,31 +156,51 @@ class ConsoleChat:
         arg = arg.strip()
         if cmd in {"exit", "quit"}:
             return False
+        try:
+            self._command(cmd, arg)
+        except ConversationNotFoundError:
+            print(f"{arg}번 대화를 찾을 수 없어요. /list 로 번호를 확인해 주세요.")
+        except AssistantError as e:
+            print(f"⚠ {e.user_message}")
+        return True
+
+    def _command(self, cmd: str, arg: str) -> None:
         if cmd == "help":
             print(HELP)
-        elif cmd == "reset":
-            self.history.clear()
-            print("대화 문맥을 지웠어요.")
+        elif cmd in {"new", "reset"}:
+            self.assistant.new_conversation()
+            print("새 대화를 시작해요.")
+        elif cmd == "list":
+            self.show_list()
+        elif cmd == "load":
+            if (cid := self._parse_id(arg)) is not None:
+                msgs = self.assistant.open_conversation(cid)
+                print(f"{cid}번 대화를 불러왔어요. 이어서 말씀하세요.")
+                self.show_messages(msgs, last=6)
+        elif cmd == "show":
+            if self.assistant.current_conversation_id is None:
+                print("아직 이 대화에 저장된 메시지가 없어요.")
+            else:
+                self.show_messages(self.assistant.conversation.messages)
+        elif cmd == "delete":
+            if (cid := self._parse_id(arg)) is not None:
+                self.assistant.delete_conversation(cid)
+                print(f"{cid}번 대화를 삭제했어요.")
         elif cmd == "model":
             if arg:
                 self.client.model = arg
-                self.history.clear()
                 self.check_health()
             else:
                 print(f"현재 모델: {self.client.model}")
         elif cmd == "models":
-            try:
-                print("\n".join(self.client.list_models()) or "(없음)")
-            except AssistantError as e:
-                print(f"⚠ {e.user_message}")
+            print("\n".join(self.client.list_models()) or "(없음)")
         elif cmd == "stats":
             print(format_stats(self.last_stats))
         else:
             print(f"알 수 없는 명령: /{cmd}  (/help)")
-        return True
 
     def run(self) -> None:
-        print("로컬 AI 비서 (콘솔) — /help 로 도움말")
+        print("로컬 AI 비서 (콘솔) — /help 로 도움말, /list 로 이전 대화")
         self.check_health()
         interrupts = 0
         while True:
@@ -168,6 +225,12 @@ class ConsoleChat:
         print("안녕히 가세요.")
 
 
+def build_assistant(cfg: Config) -> Assistant:
+    db = open_database(cfg.data_dir / "assistant.db")
+    return Assistant(OllamaClient.from_config(cfg), ConversationRepository(db),
+                     max_turns=cfg.history_max_turns, num_ctx=cfg.llm_num_ctx)
+
+
 def main() -> None:
     # 파이프 입력은 Windows 기본 코드페이지(cp949)로 읽혀 한글이 깨지므로 stdin도 UTF-8로 맞춘다
     for stream in (sys.stdin, sys.stdout, sys.stderr):
@@ -181,7 +244,13 @@ def main() -> None:
         print(f"⚠ 설정 오류: {e}")
         sys.exit(2)
     setup_logging(cfg)
-    ConsoleChat(cfg, OllamaClient.from_config(cfg)).run()
+    try:
+        assistant = build_assistant(cfg)
+    except DatabaseError as e:
+        log.error("DB 열기 실패", exc_info=e)
+        print(f"⚠ 대화 저장소를 열 수 없어요: {e}")
+        sys.exit(3)
+    ConsoleChat(cfg, assistant).run()
 
 
 if __name__ == "__main__":

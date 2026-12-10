@@ -17,7 +17,7 @@
 3. 기억 조회·수정·삭제 GUI, 작업 이력 화면, 설정 복원.
 
 ## Outputs
-- Code: memory/, database/, gui/, core/, tests/
+- Code: memory/, database/, gui/, core/, tests/, app/ (조립·설정 복원), security/policy.py (remember 도구 권한 단계), agent/tool_registry.py (꺼진 도구도 조회)
 - memory-design.md -> output/
 - check.md -> output/
 

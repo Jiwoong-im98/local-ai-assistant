@@ -40,6 +40,7 @@ HELP = """명령:
   /voice          마이크·음성 엔진 상태
   /tools          사용할 수 있는 도구 목록
   /history        최근 도구 실행 이력
+  /mem            저장된 기억 목록  (/mem add <내용>, /mem del <번호>)
   /exit           종료
 생성·말하기 중 Ctrl+C 를 누르면 멈춥니다."""
 
@@ -252,6 +253,27 @@ class ConsoleChat:
         print()
         self._after_turn(turn, err)
 
+    def memory_command(self, arg: str) -> None:
+        mem = self.assistant.memory
+        if mem is None:
+            print("기억 기능이 꺼져 있어요.")
+            return
+        sub, _, rest = arg.partition(" ")
+        try:
+            if sub == "add" and rest.strip():
+                m = mem.add(rest)
+                print(f"기억했어요 (#{m.id}).")
+            elif sub == "del" and rest.strip().isdigit():
+                mem.delete(int(rest))
+                print(f"{rest.strip()}번 기억을 지웠어요.")
+            elif not sub:
+                items = mem.list()
+                print("\n".join(f"  #{m.id} {m.content}" for m in items) or "저장된 기억이 없어요.")
+            else:
+                print("사용법: /mem, /mem add <내용>, /mem del <번호>")
+        except (ValueError, LookupError) as e:
+            print(f"할 수 없어요: {e}" if isinstance(e, ValueError) else "그 번호의 기억이 없어요.")
+
     def record_and_process(self) -> None:
         v = self.voice
         if v is None:
@@ -339,6 +361,11 @@ class ConsoleChat:
             if arg:
                 self.client.model = arg
                 self.check_health()
+                if self.assistant.settings is not None:
+                    try:
+                        self.assistant.settings.set("llm_model", arg)  # 다음 실행에도 이 모델 (FR-50)
+                    except ValueError:
+                        print("모델 이름 형식이 이상해서 저장하지는 않았어요.")
             else:
                 print(f"현재 모델: {self.client.model}")
         elif cmd == "models":
@@ -368,6 +395,8 @@ class ConsoleChat:
                     appr = {None: "", 1: " 승인", 0: " 거부"}[r.approved]
                     print(f"  {r.started_at[5:16].replace('T', ' ')} {_OUTCOME_ICON.get(r.outcome, '?')} "
                           f"{r.tool_name} {r.args_json}{appr} — {r.message}")
+        elif cmd == "mem":
+            self.memory_command(arg)
         elif cmd == "v":
             self.record_and_process()
         elif cmd == "wav":
@@ -465,9 +494,18 @@ def console_approver(req: "ApprovalRequest") -> bool:
 
 
 def build_assistant(cfg: Config, approver: "Callable[[ApprovalRequest], bool] | None" = console_approver) -> Assistant:
+    from database.memories import MemoryRepository
+    from database.settings import SettingsRepository, ToolPermissionRepository
+    from memory.memory_manager import MemoryManager
+
     db = open_database(cfg.data_dir / "assistant.db")
     repo = ConversationRepository(db)
     client = OllamaClient.from_config(cfg)
+    settings = SettingsRepository(db)
+    saved = settings.load()
+    if saved.get("llm_model"):  # 지난번에 고른 모델 (FR-50)
+        client.model = saved["llm_model"]
+    memory = MemoryManager(MemoryRepository(db))
     agent = None
     if cfg.tools_enabled:
         from agent.agent import Agent
@@ -475,19 +513,25 @@ def build_assistant(cfg: Config, approver: "Callable[[ApprovalRequest], bool] | 
         from database.task_history import TaskHistoryRepository
         from security.allowlist import Allowlist
         from security.permission_manager import PermissionManager
-        from security.policy import parse_level
+        from security.policy import allowed, parse_level
         from tools import build_default_registry
 
         extra = [Path(p.strip()) for p in cfg.extra_file_roots.split(";") if p.strip()]
-        registry = build_default_registry(Allowlist.default(extra), parse_level(cfg.permission_level))
+        level = parse_level(cfg.permission_level)
+        registry = build_default_registry(Allowlist.default(extra), level)
+        for spec in memory.tool_specs():  # remember — 권한 단계 검사를 똑같이 거친다
+            if allowed(spec.name, level):
+                registry.register(spec)
         holder: dict[str, Assistant] = {}
         router = ToolRouter(registry, PermissionManager(approver, timeout_s=cfg.approval_timeout_s),
                             TaskHistoryRepository(db),
                             conversation_id=lambda: holder["a"].current_conversation_id if "a" in holder else None)
         agent = Agent(client, registry, router, max_rounds=cfg.agent_max_rounds)
-    assistant = Assistant(client, repo, max_turns=cfg.history_max_turns, num_ctx=cfg.llm_num_ctx, agent=agent)
+    assistant = Assistant(client, repo, max_turns=cfg.history_max_turns, num_ctx=cfg.llm_num_ctx, agent=agent,
+                          memory=memory, settings=settings, tool_permissions=ToolPermissionRepository(db))
     if agent is not None:
         holder["a"] = assistant
+        assistant.apply_saved_tool_restrictions()  # 사용자가 꺼 둔 도구·항상 승인 (줄이는 방향만)
     return assistant
 
 

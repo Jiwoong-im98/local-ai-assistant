@@ -46,6 +46,7 @@ TOOL_LEVEL: dict[str, PermissionLevel] = {
     "media_control": PermissionLevel.EVERYDAY,
     "open_url": PermissionLevel.EVERYDAY,
     "open_youtube_music": PermissionLevel.EVERYDAY,
+    "remember": PermissionLevel.EVERYDAY,          # 내 PC DB에 기억 한 줄 저장 (명시 요청 검사 있음, Phase 7)
     "copy_file": PermissionLevel.FILES,
     "move_file": PermissionLevel.FILES,
     "close_application": PermissionLevel.FILES,

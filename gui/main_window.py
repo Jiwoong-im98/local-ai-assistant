@@ -8,15 +8,16 @@ from __future__ import annotations
 import logging
 from typing import Callable
 
-from PySide6.QtCore import QEvent, QObject, Qt
+from PySide6.QtCore import QByteArray, QEvent, QObject, Qt
 from PySide6.QtGui import QCloseEvent
-from PySide6.QtWidgets import (QApplication, QHBoxLayout, QLabel, QListWidget, QListWidgetItem, QMainWindow,
-                               QMessageBox, QPushButton, QSplitter, QTabWidget, QVBoxLayout, QWidget)
+from PySide6.QtWidgets import (QApplication, QHBoxLayout, QInputDialog, QLabel, QListWidget, QListWidgetItem,
+                               QMainWindow, QMessageBox, QPushButton, QSplitter, QTabWidget, QVBoxLayout, QWidget)
 
 from gui.approval_dialog import ApprovalDialog
 from gui.bridge import Bridge, PendingApproval
 from gui.character import NAME, CharacterPanel, app_icon
 from gui.chat_widget import ChatWidget
+from gui.memory_widget import MemoryWidget
 from gui.settings_widget import SettingsWidget
 from gui.task_widget import TaskWidget
 from gui.voice_widget import VoiceWidget
@@ -76,7 +77,10 @@ class MainWindow(QMainWindow):
         self.bridge = bridge
         self._voice_factory = voice_factory
         self.voice = None
-        self.tts_for_text = bool(getattr(cfg, "tts_for_text", False))
+        # 저장된 설정 복원 (FR-50). 모델은 build_assistant에서 이미 복원됨
+        self.saved = assistant.settings.load() if getattr(assistant, "settings", None) is not None else {}
+        self.tts_for_text = bool(self.saved.get("tts_for_text", getattr(cfg, "tts_for_text", False)))
+        self.tts_voice = self.saved.get("tts_voice", getattr(cfg, "tts_voice", "F1"))
         self.recording = False
         self._pending_dialogs: list[ApprovalDialog] = []
         self.setWindowTitle(f"{NAME} · AI 음성 비서")
@@ -86,6 +90,8 @@ class MainWindow(QMainWindow):
 
         # ---- 위젯
         self.history = QListWidget()
+        self.history.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
+        self.history.setTextElideMode(Qt.TextElideMode.ElideRight)  # 긴 제목은 … 로
         self.new_btn = QPushButton("+ 새 대화")
         self.del_btn = QPushButton("삭제")
         side = QWidget()
@@ -113,11 +119,16 @@ class MainWindow(QMainWindow):
         right.addStretch(1)
         page.addLayout(right)
         self.tasks = TaskWidget()
+        self.memories = MemoryWidget()
         self.settings = SettingsWidget()
         self.tabs = QTabWidget()
         self.tabs.addTab(chat_page, "대화")
         self.tabs.addTab(self.tasks, "작업 이력")
+        self.tabs.addTab(self.memories, "기억")
         self.tabs.addTab(self.settings, "설정")
+        if getattr(assistant, "memory", None) is None:
+            self.memories.setEnabled(False)
+            self.memories.notice.setText("기억 기능이 꺼져 있어요.")
 
         split = QSplitter()
         split.addWidget(side)
@@ -152,17 +163,26 @@ class MainWindow(QMainWindow):
         self.tasks.refresh_btn.clicked.connect(self.refresh_tasks)
         self.settings.apply_requested.connect(self.apply_settings)
         self.settings.refresh_models.connect(self.load_models)
+        self.settings.tool_changed.connect(self.change_tool)
+        self.memories.add_requested.connect(self.add_memory)
+        self.memories.edit_requested.connect(self.edit_memory)
+        self.memories.delete_requested.connect(self.delete_memory)
         self._key_filter = _PttKeyFilter(self)
         QApplication.instance().installEventFilter(self._key_filter)
 
         # ---- 초기 상태
-        self.settings.set_values(voice=getattr(cfg, "tts_voice", "F1"), tts_for_text=self.tts_for_text)
+        self.settings.set_values(voice=self.tts_voice, tts_for_text=self.tts_for_text)
+        geometry = self.saved.get("window_geometry")
+        if geometry:
+            self.restoreGeometry(QByteArray.fromBase64(geometry.encode()))
         self.settings.set_models([], assistant.client.model)
         if safety_info:
             self.settings.set_safety(safety_info.get("level", "-"), safety_info.get("roots", []),
                                      safety_info.get("apps", []))
         self.refresh_history()
         self.refresh_tasks()
+        self.refresh_memories()
+        self.refresh_tools()
         self.load_models()
         self._init_voice(preload_voice)
         self.chat.view.add(f"안녕하세요, 저는 {NAME}예요! 글로 써도 되고, 🎙 버튼(또는 F9)을 누른 채 말해도 돼요.", "info")
@@ -224,6 +244,9 @@ class MainWindow(QMainWindow):
                 self.chat.end_reply(reply.text, cancelled=reply.cancelled)
             if turn_error is not None:
                 self._show_error(turn_error)
+            used = self.assistant.last_used_memories if hasattr(self.assistant, "last_used_memories") else []
+            if used:
+                self.chat.view.add(f"📌 기억 {len(used)}개 참고: " + " / ".join(m.content for m in used), "info")
             timings = getattr(result, "timings", None)
             if timings and "first_audio_ms" in timings:
                 self.chat.view.add(f"인식 {timings.get('stt_ms', 0) / 1000:.1f}s · 첫 소리 "
@@ -237,6 +260,7 @@ class MainWindow(QMainWindow):
             ch.flash(*recent, 2500)
         self.refresh_history()
         self.refresh_tasks()
+        self.refresh_memories()   # 대화 중 '기억해'로 저장됐을 수 있음
         self.chat.focus_input()
 
     @staticmethod
@@ -267,6 +291,8 @@ class MainWindow(QMainWindow):
             self.voice_w.set_available(False, e.user_message)
             return
         self.voice.on_state = lambda s: self.bridge.voice_state.emit(s.value)
+        if self.tts_voice != getattr(self.cfg, "tts_voice", "F1"):
+            _set_tts_voice(self.voice.tts, self.tts_voice)  # 저장된 음색 (모델 로딩 전이라 이름만 바꿈)
         if preload:
             self.voice_w.set_state("준비 중")
             self.character.set_state("준비 중")
@@ -417,7 +443,75 @@ class MainWindow(QMainWindow):
         if history is not None:
             self.tasks.show_records(history.recent(100))
 
+    # ------------------------------------------------------------------ 기억 (FR-51, FR-52)
+
+    def refresh_memories(self) -> None:
+        mem = getattr(self.assistant, "memory", None)
+        if mem is not None:
+            self.memories.show_memories(mem.list())
+
+    def _memory_notice(self, text: str, ok: bool = True) -> None:
+        self.memories.notice.setStyleSheet(f"color:{'#4e6b2e' if ok else '#8a2c1c'};")
+        self.memories.notice.setText(text)
+
+    def add_memory(self, text: str) -> None:
+        try:
+            m = self.assistant.memory.add(text)
+        except ValueError as e:
+            self._memory_notice(str(e), ok=False)
+            return
+        self.memories.new_text.clear()
+        self._memory_notice(f"기억했어요: {m.content}")
+        self.character.flash("happy", "기억해 둘게요!")
+        self.refresh_memories()
+
+    def edit_memory(self, memory_id: int, old: str) -> None:
+        text, ok = QInputDialog.getMultiLineText(self, "기억 수정", "내용 (300자까지)", old)
+        if not ok or text.strip() == old:
+            return
+        try:
+            self.assistant.memory.update(memory_id, text)
+        except (ValueError, LookupError) as e:
+            self._memory_notice(str(e) if isinstance(e, ValueError) else "이미 지워진 기억이에요.", ok=False)
+        else:
+            self._memory_notice("고쳤어요.")
+        self.refresh_memories()
+
+    def delete_memory(self, memory_id: int, content: str) -> None:
+        if QMessageBox.question(self, "기억 삭제", f"이 기억을 지울까요? 되돌릴 수 없어요.\n\n{content}",
+                                QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
+                                QMessageBox.StandardButton.No) != QMessageBox.StandardButton.Yes:
+            return
+        try:
+            self.assistant.memory.delete(memory_id)
+        except LookupError:
+            pass
+        self._memory_notice("지웠어요.")
+        self.refresh_memories()
+
     # ------------------------------------------------------------------ 설정
+
+    def refresh_tools(self) -> None:
+        if hasattr(self.assistant, "tool_restrictions"):
+            self.settings.set_tools(self.assistant.tool_restrictions())
+
+    def change_tool(self, name: str, enabled: bool, always_ask: bool) -> None:
+        try:
+            self.assistant.restrict_tool(name, enabled=enabled, always_ask=always_ask)
+        except KeyError:
+            pass
+        self.refresh_tools()
+        self.settings.notice.setText(f"{name}: {'사용' if enabled else '끔'}"
+                                     f"{' · 항상 확인' if enabled and always_ask else ''} (저장됨)")
+
+    def _save_settings(self, values: dict) -> None:
+        store = getattr(self.assistant, "settings", None)
+        if store is None:
+            return
+        try:
+            store.update(values)
+        except (KeyError, ValueError) as e:
+            log.warning("설정 저장 실패: %s", e)
 
     def apply_settings(self, values: dict) -> None:
         model = values.get("model")
@@ -425,14 +519,19 @@ class MainWindow(QMainWindow):
             self.assistant.client.model = model
         self.tts_for_text = bool(values.get("tts_for_text"))
         voice = values.get("tts_voice")
+        if voice:
+            self.tts_voice = voice
         if voice and self.voice is not None:
             self.bridge.run_job("voice_change", lambda: _set_tts_voice(self.voice.tts, voice))
-        self.settings.notice.setText(f"적용했어요 · 모델 {self.assistant.client.model} · 음색 {voice}"
+        self._save_settings({"llm_model": self.assistant.client.model, "tts_voice": self.tts_voice,
+                             "tts_for_text": self.tts_for_text})
+        self.settings.notice.setText(f"적용하고 저장했어요 · 모델 {self.assistant.client.model} · 음색 {voice}"
                                      f" · 텍스트 읽기 {'켬' if self.tts_for_text else '끔'}")
 
     # ------------------------------------------------------------------ 종료
 
     def closeEvent(self, e: QCloseEvent) -> None:  # noqa: N802
+        self._save_settings({"window_geometry": bytes(self.saveGeometry().toBase64()).decode()})
         self.bridge.request_cancel()
         if self.voice is not None:
             self.voice.stop_speaking()

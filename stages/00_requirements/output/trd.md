@@ -1,7 +1,7 @@
 # TRD — Local AI Assistant
 2026-12-10
 
-- 문서 버전: 0.7 (Phase 6 구현 반영)
+- 문서 버전: 0.8 (Phase 7 구현 반영)
 - 기준: `_config/spec.md` v2.0, `prd.md` v0.1
 - 상세도: **Phase 1~2 = 구현 수준**, Phase 3~8 = 인터페이스 수준 (각 스테이지 진입 시 구체화)
 - 표기: **[제안]** = 명세서에 없는 새 결정. **[확인]** = 설치된 패키지에서 직접 확인한 사실.
@@ -297,18 +297,21 @@ LLM 응답 (Ollama tool calling: tools=[JSON Schema])
 - 승인 요청: core가 `ApprovalRequest` 이벤트 발행 → GUI 다이얼로그 → `threading.Event`로 응답 전달.
 - 이벤트 목록(초안): `state_changed`, `token`, `message_done`, `transcript`, `tool_started`, `tool_finished`, `approval_requested`, `error`.
 
-## 9. 기억·설정 (Phase 7, 인터페이스 수준)
+## 9. 기억·설정 (Phase 7 상세: `07_memory/output/memory-design.md`)
 
-추가 테이블 (spec §8):
+테이블 (`003_memory_settings.sql`, schema version 3):
 ```sql
-user_settings(key TEXT PRIMARY KEY, value TEXT NOT NULL, updated_at TEXT)
-memories(id, content, tags, source_message_id, created_at, updated_at)
-task_history(id, conversation_id, tool_name, args_json, risk, approved, ok, verified, message, started_at, duration_ms)
-tool_permissions(tool_name TEXT PRIMARY KEY, enabled INTEGER, risk_override TEXT)
+user_settings(key PRIMARY KEY, value, updated_at)          -- 허용 키만: llm_model, tts_voice, tts_for_text, window_geometry
+memories(id, content 1~300자, source chat|manual, created_at, updated_at, last_used_at, use_count)
+tool_permissions(tool_name PRIMARY KEY, enabled 0|1, always_ask 0|1, updated_at)
+task_history(...)                                           -- Phase 4 (002)
 ```
-- `task_history`는 Phase 4에서 만들었다 (`002_task_history.sql`). 실제 열: approved(NULL=승인 대상 아님), outcome 추가.
-- 기억 검색은 SQLite FTS5 키워드 검색부터. 임베딩 검색은 필요성이 확인되면 제안.
-- `args_json`에는 비밀값을 넣지 않는다 (Tool 인자에 비밀값이 오지 않도록 설계).
+- 초안과 다른 점: `memories.tags/source_message_id` → `source/last_used_at/use_count`, `tool_permissions.risk_override` → `always_ask`(올리기만 가능).
+- **권한 단계·허용 폴더는 DB·화면에 저장하지 않는다** (.env 전용). 도구별 제한은 끄기·항상 확인 등 줄이는 방향만.
+- 기억 저장은 `remember` 도구(1단계). 이번 사용자 말에 명시 요청 표현이 없거나 민감 정보면 코드에서 거부.
+- 기억 검색: 조사 떼기 + 불용어 + 부분 문자열 키워드 매칭, 최대 3개 (ADR-20). 임베딩 검색은 필요성이 확인되면 제안.
+- 관련 기억은 이번 사용자 말 뒤에 참고 글로 붙여 LLM 요청에만 쓴다. DB·다음 턴 문맥에는 넣지 않음 (ADR-21).
+- `args_json`에는 비밀값을 넣지 않는다 (Tool 인자에 비밀값이 오지 않도록 설계). 기억 내용은 로그에 남기지 않는다.
 
 ## 10. 횡단 관심사
 
@@ -388,6 +391,8 @@ Phase 1 필수 테스트:
 | ADR-08 | `.env` 직접 파싱, python-dotenv 미사용 | 의존성 최소화 | 제안 |
 | ADR-13 | STT faster-whisper large-v3-turbo GPU int8_float16, CPU small 대체 | 짧은 명령 0.31s, CER 1.1%, LLM과 합쳐 VRAM 4.2GB (03 engine-selection.md) | 확정 |
 | ADR-14 | TTS Supertonic 3 (CPU), Windows Heami 대체. Qwen3-TTS 기각 | 0.8~1.0s/짧은 문장, CER 1.1%. Qwen3-TTS는 LLM과 VRAM 6.06/6.14GB, RTF 2.7 | 확정 |
+| ADR-21 | 관련 기억은 시스템 프롬프트가 아니라 사용자 말 뒤에 참고 글로 | 4B 모델이 시스템 프롬프트의 기억을 말로 되풀이하고 도구를 안 부름 (S7 재즈 검색 약 5/10 → 7~9/10) | 확정 |
+| ADR-20 | 기억 검색은 FTS5 대신 파이썬 키워드 매칭 | unicode61은 조사 붙은 말 불일치, trigram은 2글자 단어 검색 불가. 기억 수백 개 이하라 성능 문제 없음 | 확정 |
 | ADR-19 | GUI 워커는 Python threading 데몬 스레드 (QRunnable 미사용) | core가 threading 기반, 창 닫은 뒤 QRunnable Signal 오류 확인. 대기 중 QTest.qWait는 GIL 점유로 워커를 굶기므로 테스트에서 쓰지 않음 | 확정 |
 | ADR-18 | 권한 단계(0 조회·1 일상·2 파일/종료·3 고위험, 기본 2): 단계 밖 Tool은 등록하지 않음. 보호 폴더·실행 파일은 단계와 무관하게 차단 | 사용자 요청(음성으로 권한 위임 시 깊이 제한) | 확정 |
 | ADR-16 | Ollama 기본 tool calling 사용 (2단계 JSON 방식 미채택) | 기본 모델이 `tools`를 지원하고 대화/작업 구분 18/20, 인자 추출 정확 (04 tool-design.md) | 확정 |
@@ -414,3 +419,4 @@ Phase 1 필수 테스트:
 | 0.5 | 2026-12-10 | Phase 4 반영: §6 구현 내용, task_history 생성, ADR-16·17 |
 | 0.6 | 2026-12-10 | Phase 5 반영: §7 구현, 권한 단계 ADR-18, pycaw |
 | 0.7 | 2026-12-10 | Phase 6 반영: §8 구현, ADR-19, PySide6-Essentials |
+| 0.8 | 2026-12-10 | Phase 7 반영: §9 구현, ADR-20·21 |

@@ -20,6 +20,9 @@ from agent.tool_registry import ToolRegistry  # noqa: E402
 from agent.tool_router import ToolRouter  # noqa: E402
 from core.assistant import Assistant  # noqa: E402
 from database.db import open_database  # noqa: E402
+from database.memories import MemoryRepository  # noqa: E402
+from database.settings import SettingsRepository, ToolPermissionRepository  # noqa: E402
+from memory.memory_manager import MemoryManager  # noqa: E402
 from database.repositories import ConversationRepository  # noqa: E402
 from database.task_history import TaskHistoryRepository  # noqa: E402
 from gui.bridge import Bridge, LateApprover  # noqa: E402
@@ -85,8 +88,8 @@ class Calls:
         self.log = []
 
 
-def build(tmp_path, llm, *, timeout_s=5.0, calls=None, voice_factory=None):
-    db = open_database(tmp_path / "g.db")
+def build(tmp_path, llm, *, timeout_s=5.0, calls=None, voice_factory=None, db_name="g.db"):
+    db = open_database(tmp_path / db_name)
     approver = LateApprover()
     reg = ToolRegistry()
     calls = calls if calls is not None else Calls()
@@ -94,7 +97,10 @@ def build(tmp_path, llm, *, timeout_s=5.0, calls=None, voice_factory=None):
                           lambda a: calls.log.append("copied") or ToolResult(True, True, "복사했어요"),
                           summary=lambda a: "시험 파일 복사"))
     router = ToolRouter(reg, PermissionManager(approver, timeout_s=timeout_s), TaskHistoryRepository(db))
-    a = Assistant(llm, ConversationRepository(db), max_turns=10, num_ctx=4096, agent=Agent(llm, reg, router))
+    a = Assistant(llm, ConversationRepository(db), max_turns=10, num_ctx=4096, agent=Agent(llm, reg, router),
+                  memory=MemoryManager(MemoryRepository(db)), settings=SettingsRepository(db),
+                  tool_permissions=ToolPermissionRepository(db))
+    a.apply_saved_tool_restrictions()
     router._conversation_id = lambda: a.current_conversation_id
     bridge = Bridge()
     approver.bridge = bridge
@@ -387,3 +393,96 @@ def test_character_thinks_during_turn(make):
     assert win.character.mood == "thinking"
     assert wait_until(lambda: not win.bridge.busy, 5)
     assert win.character.mood == "neutral"
+
+
+# ------------------------------------------------------------------ Phase 7: 기억·설정 저장·도구 제한·이력 필터
+
+def test_memory_tab_add_edit_delete(make, monkeypatch):
+    from PySide6.QtWidgets import QInputDialog, QMessageBox
+    win, a, _ = make(FakeLLM())
+    mw = win.memories
+    mw.new_text.setText("아침에는 재즈를 즐겨 듣는다")
+    QTest.mouseClick(mw.add_btn, Qt.MouseButton.LeftButton)
+    assert [m.content for m in a.memory.list()] == ["아침에는 재즈를 즐겨 듣는다"]
+    assert mw.table.rowCount() == 1 and mw.new_text.text() == ""
+
+    mw.new_text.setText("내 비밀번호는 abcd1234")                    # 민감 정보는 거부
+    QTest.mouseClick(mw.add_btn, Qt.MouseButton.LeftButton)
+    assert "민감한" in mw.notice.text() and len(a.memory.list()) == 1
+
+    mw.table.setCurrentCell(0, 0)
+    monkeypatch.setattr(QInputDialog, "getMultiLineText", staticmethod(lambda *a_, **k: ("아침에는 클래식을 듣는다", True)))
+    QTest.mouseClick(mw.edit_btn, Qt.MouseButton.LeftButton)
+    assert a.memory.list()[0].content == "아침에는 클래식을 듣는다"
+
+    mw.search.setText("재즈")                                          # 찾기
+    assert mw.table.rowCount() == 0
+    mw.search.setText("")
+    mw.table.setCurrentCell(0, 0)
+    monkeypatch.setattr(QMessageBox, "question", staticmethod(lambda *a_, **k: QMessageBox.StandardButton.Yes))
+    QTest.mouseClick(mw.del_btn, Qt.MouseButton.LeftButton)
+    assert a.memory.list() == [] and mw.table.rowCount() == 0
+
+
+def test_relevant_memory_shown_in_chat(make):
+    win, a, _ = make(FakeLLM())
+    a.memory.add("아침에는 재즈를 즐겨 듣는다")
+    win.send_text("아침 음악 틀어줘")
+    assert wait_until(lambda: not win.bridge.busy, 5)
+    assert any(t.startswith("📌 기억 1개 참고") for t in win.chat.view.texts("info"))
+    win.send_text("안녕")
+    assert wait_until(lambda: not win.bridge.busy, 5)
+    assert sum(t.startswith("📌") for t in win.chat.view.texts("info")) == 1
+
+
+def test_settings_saved_and_restored_after_restart(qapp, tmp_path):
+    win, a, db, _ = build(tmp_path, FakeLLM(), db_name="r.db")
+    win.settings.voice.setCurrentText("M3")
+    win.settings.tts_for_text.setChecked(True)
+    QTest.mouseClick(win.settings.apply_btn, Qt.MouseButton.LeftButton)
+    assert "저장" in win.settings.notice.text()
+    win.resize(760, 560)  # 오프스크린 가상 화면(800×600) 안의 크기
+    qapp.processEvents()
+    win.close()
+    db.close()
+
+    win2, a2, db2, _ = build(tmp_path, FakeLLM(), db_name="r.db")     # 다시 켬
+    try:
+        assert win2.settings.voice.currentText() == "M3" and win2.settings.tts_for_text.isChecked()
+        assert win2.tts_for_text is True and win2.tts_voice == "M3"
+        assert (win2.width(), win2.height()) == (760, 560)
+        assert a2.settings.load()["llm_model"] == "fake-model"
+    finally:
+        win2.close()
+        db2.close()
+
+
+def test_tool_toggle_in_settings(make):
+    win, a, calls = make(FakeLLM(script=tool_script()))
+    table = win.settings.tools
+    row = next(i for i in range(table.rowCount()) if table.item(i, 0).text() == "probe_copy")
+    assert table.item(row, 2).checkState() == Qt.CheckState.Checked                 # 원래 승인 필요 → 고정
+    assert not (table.item(row, 2).flags() & Qt.ItemFlag.ItemIsEnabled)
+    table.item(row, 1).setCheckState(Qt.CheckState.Unchecked)                         # 끄기
+    assert "probe_copy" not in a.agent.registry.names()
+    win.send_text("복사해 줘")
+    assert wait_until(lambda: not win.bridge.busy, 5)
+    assert calls.log == [] and not win._pending_dialogs                               # 실행·승인 요청 없음
+    assert not a.tools_enabled                                                        # 남은 도구 0 → 도구 없이 대화
+
+
+def test_task_history_filters(make):
+    win, a, _ = make(FakeLLM(script=tool_script()))
+    win.send_text("복사해 줘")
+    QTest.keyClick(wait_dialog(win), Qt.Key.Key_Return)                               # 거부
+    assert wait_until(lambda: not win.bridge.busy, 5)
+    a.agent.router.history.add(tool_name="get_volume", args={}, outcome="success", ok=True, verified=True,
+                               message="볼륨 30")
+    win.refresh_tasks()
+    tw = win.tasks
+    assert len(tw.visible_records()) == 2
+    tw.filter.setCurrentText("거부·중단")
+    assert [r.tool_name for r in tw.visible_records()] == ["probe_copy"] and tw.table.rowCount() == 1
+    tw.filter.setCurrentText("전체")
+    tw.tool_filter.setCurrentText("get_volume")
+    assert [r.outcome for r in tw.visible_records()] == ["success"]

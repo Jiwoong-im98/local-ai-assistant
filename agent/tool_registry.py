@@ -44,6 +44,14 @@ class ToolRegistry:
             raise KeyError(name)
         (self._disabled.discard if enabled else self._disabled.add)(name)
 
+    def all_names(self) -> list[str]:
+        """꺼진 것까지 포함한 등록된 도구 이름."""
+        return list(self._tools)
+
+    def spec(self, name: str) -> ToolSpec:
+        """꺼져 있어도 정의를 돌려준다 (설정 화면용). 미등록이면 KeyError."""
+        return self._tools[name]
+
     def names(self) -> list[str]:
         return [n for n in self._tools if n not in self._disabled]
 

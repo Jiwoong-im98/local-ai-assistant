@@ -17,15 +17,22 @@ from memory.conversation import ConversationManager, estimate_tokens
 if TYPE_CHECKING:
     from agent.agent import Agent
     from agent.schemas import ToolOutcome
+    from database.settings import SettingsRepository, ToolPermissionRepository
+    from memory.memory_manager import MemoryManager
 
 log = logging.getLogger(__name__)
 
 
 class Assistant:
     def __init__(self, client: OllamaClient, repo: ConversationRepository, *, max_turns: int,
-                 num_ctx: int, system_prompt: str = DEFAULT_SYSTEM_PROMPT, agent: "Agent | None" = None) -> None:
+                 num_ctx: int, system_prompt: str = DEFAULT_SYSTEM_PROMPT, agent: "Agent | None" = None,
+                 memory: "MemoryManager | None" = None, settings: "SettingsRepository | None" = None,
+                 tool_permissions: "ToolPermissionRepository | None" = None) -> None:
         self.client = client
         self.repo = repo
+        self.memory = memory                    # Phase 7: 장기 기억 (없으면 기억 기능 꺼짐)
+        self.settings = settings                # Phase 7: 재시작 후 복원할 설정
+        self.tool_permissions = tool_permissions
         self.base_system_prompt = system_prompt
         self.agent = agent
         self.conversation = ConversationManager(repo, max_turns=max_turns, num_ctx=num_ctx)
@@ -40,7 +47,13 @@ class Assistant:
 
     @property
     def system_prompt(self) -> str:
-        return self.base_system_prompt + (TOOL_RULES if self.tools_enabled else "")
+        if not self.tools_enabled:
+            return self.base_system_prompt
+        rules = TOOL_RULES
+        if "remember" in self.agent.registry.names():  # type: ignore[union-attr]
+            from memory.memory_manager import REMEMBER_RULE
+            rules += REMEMBER_RULE
+        return self.base_system_prompt + rules
 
     # ------------------------------------------------------------------ 대화
 
@@ -61,10 +74,13 @@ class Assistant:
             raise RuntimeError("이전 요청을 처리하는 중입니다")
         self.last_tool_outcomes = []
         try:
-            reserve = estimate_tokens(self.system_prompt) + estimate_tokens(text)
+            system_prompt = self.system_prompt
+            # 관련 기억만 골라 이번 말 뒤에 참고로 붙인다 (FR-53). LLM 요청에만 쓰고 DB에는 원래 말을 저장
+            note = self.memory.begin_turn(text) if self.memory is not None else ""
+            reserve = estimate_tokens(system_prompt) + estimate_tokens(text + note)
             history = self.conversation.context_messages(reserve_tokens=reserve)
-            messages = build_messages(history, text, max_turns=len(history) // 2 + 1,
-                                      system_prompt=self.system_prompt)
+            messages = build_messages(history, text + note, max_turns=len(history) // 2 + 1,
+                                      system_prompt=system_prompt)
             model = self.client.model
             self.conversation.record_user(text, input_mode, model=model)
             try:
@@ -96,6 +112,53 @@ class Assistant:
                 except Exception:  # noqa: BLE001 - 표시 오류가 작업을 막지 않게
                     log.exception("tool listener 오류")
         return cb
+
+    @property
+    def last_used_memories(self) -> list:
+        return list(self.memory.last_used) if self.memory is not None else []
+
+    # ------------------------------------------------------------------ 도구별 제한 (줄이는 방향만)
+
+    def tool_restrictions(self) -> list[dict]:
+        """권한 단계로 등록된 도구 목록과 사용자 제한 상태 (설정 화면용)."""
+        if self.agent is None:
+            return []
+        reg, perms = self.agent.registry, self.agent.router.permissions
+        saved = self.tool_permissions.all() if self.tool_permissions else {}
+        out = []
+        for name in reg.all_names():
+            spec = reg.spec(name)
+            p = saved.get(name)
+            out.append({"name": name, "description": spec.description, "risk": spec.risk.value,
+                        "enabled": name in reg.names(),
+                        "always_ask": perms.effective_risk(name, spec.risk).needs_approval,
+                        "ask_fixed": spec.risk.needs_approval,
+                        "saved": p is not None})
+        return out
+
+    def restrict_tool(self, name: str, *, enabled: bool, always_ask: bool) -> None:
+        """도구 끄기/켜기, 항상 승인 받기. 권한 단계 밖 도구는 등록돼 있지 않아 켤 수 없다."""
+        from agent.schemas import RiskLevel
+        if self.agent is None:
+            return
+        reg, perms = self.agent.registry, self.agent.router.permissions
+        spec = reg.spec(name)  # 미등록이면 KeyError
+        reg.set_enabled(name, enabled)
+        if always_ask and not spec.risk.needs_approval:
+            perms.risk_overrides[name] = RiskLevel.MEDIUM
+        else:
+            perms.risk_overrides.pop(name, None)
+        if self.tool_permissions is not None:
+            self.tool_permissions.set(name, enabled=enabled,
+                                      always_ask=always_ask and not spec.risk.needs_approval)
+
+    def apply_saved_tool_restrictions(self) -> None:
+        if self.agent is None or self.tool_permissions is None:
+            return
+        reg = self.agent.registry
+        for name, p in self.tool_permissions.all().items():
+            if name in reg.all_names():
+                self.restrict_tool(name, enabled=p.enabled, always_ask=p.always_ask)
 
     # ------------------------------------------------------------------ 대화 목록
 

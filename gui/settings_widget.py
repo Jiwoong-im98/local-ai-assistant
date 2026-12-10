@@ -1,12 +1,13 @@
-"""설정 화면 (FR-63). 바꾼 값은 지금 실행 중인 비서에 바로 적용된다.
+"""설정 화면 (FR-63). 바꾼 값은 바로 적용되고 DB에 저장돼 다시 켜도 유지된다 (FR-50, Phase 7).
 
-재시작 후에도 유지(저장)하는 기능은 Phase 7(FR-50)에서 만든다. 지금은 .env가 기본값이다.
+권한 단계·허용 폴더는 화면에서 바꿀 수 없다 (.env 전용). 도구별 제한은 '줄이는' 방향만 가능하다.
 """
 from __future__ import annotations
 
-from PySide6.QtCore import Signal
-from PySide6.QtWidgets import (QCheckBox, QComboBox, QFormLayout, QGroupBox, QLabel, QListWidget, QPushButton,
-                               QVBoxLayout, QWidget)
+from PySide6.QtCore import Qt, Signal
+from PySide6.QtWidgets import (QAbstractItemView, QCheckBox, QComboBox, QFormLayout, QGroupBox, QHeaderView, QLabel,
+                               QListWidget, QPushButton, QScrollArea, QTableWidget, QTableWidgetItem, QVBoxLayout,
+                               QWidget)
 
 VOICES = [f"F{i}" for i in range(1, 6)] + [f"M{i}" for i in range(1, 6)]
 
@@ -14,9 +15,11 @@ VOICES = [f"F{i}" for i in range(1, 6)] + [f"M{i}" for i in range(1, 6)]
 class SettingsWidget(QWidget):
     apply_requested = Signal(dict)   # {"model": str, "tts_voice": str, "tts_for_text": bool}
     refresh_models = Signal()
+    tool_changed = Signal(str, bool, bool)   # (도구, 사용, 항상 승인)
 
     def __init__(self) -> None:
         super().__init__()
+        self._loading_tools = False
         self.model = QComboBox()
         self.model.setEditable(False)
         self.model_refresh = QPushButton("모델 목록 새로고침")
@@ -41,7 +44,7 @@ class SettingsWidget(QWidget):
         f2.addRow("음성 인식", self.stt_label)
         f2.addRow("마이크", self.mic_label)
 
-        safety = QGroupBox("권한·허용 범위 (변경은 .env, 저장 화면은 Phase 7)")
+        safety = QGroupBox("권한·허용 범위 (안전을 위해 화면에서는 바꿀 수 없어요. 바꾸려면 .env)")
         f3 = QFormLayout(safety)
         self.level_label = QLabel("-")
         self.level_label.setWordWrap(True)
@@ -53,17 +56,37 @@ class SettingsWidget(QWidget):
         f3.addRow("허용 폴더", self.roots)
         f3.addRow("허용 프로그램", self.apps)
 
-        lay = QVBoxLayout(self)
+        tools = QGroupBox("도구별 제한 (끄거나 '항상 확인'으로 더 조심스럽게만 할 수 있어요)")
+        tl = QVBoxLayout(tools)
+        self.tools = QTableWidget(0, 4)
+        self.tools.setHorizontalHeaderLabels(["도구", "사용", "항상 확인", "설명"])
+        self.tools.setEditTriggers(QAbstractItemView.EditTrigger.NoEditTriggers)
+        self.tools.setSelectionMode(QAbstractItemView.SelectionMode.NoSelection)
+        self.tools.verticalHeader().setVisible(False)
+        self.tools.horizontalHeader().setSectionResizeMode(3, QHeaderView.ResizeMode.Stretch)
+        self.tools.setMinimumHeight(220)
+        self.tools.itemChanged.connect(self._tool_item_changed)
+        tl.addWidget(self.tools)
+
+        inner = QWidget()
+        lay = QVBoxLayout(inner)
         lay.addWidget(conv)
         lay.addWidget(voice)
-        lay.addWidget(safety)
         lay.addWidget(self.apply_btn)
         lay.addWidget(self.notice)
-        note = QLabel("※ 여기서 바꾼 값은 프로그램을 다시 켜면 .env 값으로 돌아갑니다 (저장 기능은 Phase 7).")
-        note.setStyleSheet("color:#777; font-size:12px;")
+        lay.addWidget(tools)
+        lay.addWidget(safety)
+        note = QLabel("※ 모델·음색·소리로 읽기와 도구별 제한은 저장되어 다시 켜도 유지돼요.")
+        note.setStyleSheet("color:#7a6450; font-size:12px;")
         note.setWordWrap(True)
         lay.addWidget(note)
         lay.addStretch(1)
+        scroll = QScrollArea()
+        scroll.setWidgetResizable(True)
+        scroll.setWidget(inner)
+        outer = QVBoxLayout(self)
+        outer.setContentsMargins(0, 0, 0, 0)
+        outer.addWidget(scroll)
         self.apply_btn.clicked.connect(self._apply)
         self.model_refresh.clicked.connect(self.refresh_models.emit)
 
@@ -85,6 +108,40 @@ class SettingsWidget(QWidget):
         self.roots.addItems(roots or ["(없음)"])
         self.apps.clear()
         self.apps.addItems(apps or ["(없음)"])
+
+    def set_tools(self, rows: list[dict]) -> None:
+        """rows: Assistant.tool_restrictions() 결과."""
+        self._loading_tools = True
+        self.tools.setRowCount(len(rows))
+        for i, r in enumerate(rows):
+            name = QTableWidgetItem(r["name"])
+            use = QTableWidgetItem()
+            use.setFlags(Qt.ItemFlag.ItemIsUserCheckable | Qt.ItemFlag.ItemIsEnabled)
+            use.setCheckState(Qt.CheckState.Checked if r["enabled"] else Qt.CheckState.Unchecked)
+            use.setData(Qt.ItemDataRole.UserRole, r["name"])
+            ask = QTableWidgetItem("원래 확인" if r["ask_fixed"] else "")
+            flags = Qt.ItemFlag.ItemIsUserCheckable
+            if not r["ask_fixed"]:  # 원래 승인이 필요한 도구는 끌 수 없음 (체크 고정)
+                flags |= Qt.ItemFlag.ItemIsEnabled
+            ask.setFlags(flags)
+            ask.setCheckState(Qt.CheckState.Checked if r["always_ask"] else Qt.CheckState.Unchecked)
+            ask.setData(Qt.ItemDataRole.UserRole, r["name"])
+            desc = QTableWidgetItem(r["description"])
+            desc.setToolTip(r["description"])
+            for j, item in enumerate((name, use, ask, desc)):
+                self.tools.setItem(i, j, item)
+        self.tools.resizeColumnsToContents()
+        self.tools.horizontalHeader().setSectionResizeMode(3, QHeaderView.ResizeMode.Stretch)
+        self._loading_tools = False
+
+    def _tool_item_changed(self, item: QTableWidgetItem) -> None:
+        if self._loading_tools or item.column() not in (1, 2):
+            return
+        row = item.row()
+        name = self.tools.item(row, 1).data(Qt.ItemDataRole.UserRole)
+        enabled = self.tools.item(row, 1).checkState() == Qt.CheckState.Checked
+        ask = self.tools.item(row, 2).checkState() == Qt.CheckState.Checked
+        self.tool_changed.emit(name, enabled, ask)
 
     def _apply(self) -> None:
         self.apply_requested.emit({"model": self.model.currentText(), "tts_voice": self.voice.currentText(),

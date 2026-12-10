@@ -389,7 +389,7 @@ def test_open_url_and_youtube_music(env):
     assert router.execute("open_url", {"url": "naver.com"}).outcome is Outcome.UNVERIFIED
     out = router.execute("open_youtube_music", {"query": "아이유 밤편지"})
     assert opened == ["https://naver.com", "https://music.youtube.com/search?q=%EC%95%84%EC%9D%B4%EC%9C%A0+%EB%B0%A4%ED%8E%B8%EC%A7%80"]
-    assert out.outcome is Outcome.UNVERIFIED and "직접 눌러" in out.message
+    assert out.outcome is Outcome.UNVERIFIED and "원하는 곡을 눌러" in out.message
 
 
 # ------------------------------------------------------------------ 통합: 실제 시스템
@@ -497,3 +497,52 @@ def test_real_agent_multistep_copy_with_approval(env, tmp_path):
     print("\nE2E COPY:", [(o.tool_name, o.outcome.value) for o in a.last_tool_outcomes], asked, "|", r.text)
     assert (docs / "report.txt").exists()
     assert asked and "복사" in asked[-1]
+
+
+# ---------------------------------------------------------------- YouTube Music 곡 찾기 → 재생 화면
+
+def _yt_html(videos):
+    import json as _j
+    items = [{"videoRenderer": {"videoId": vid, "title": {"runs": [{"text": t}]}, "ownerText": {"runs": [{"text": ch}]},
+                                "lengthText": {"simpleText": ln},
+                                "ownerBadges": [{"metadataBadgeRenderer": {"style": "BADGE_STYLE_TYPE_VERIFIED_ARTIST" if art else ""}}]}}
+             for vid, t, ch, ln, art in videos]
+    return "<script>var ytInitialData = " + _j.dumps({"contents": items}) + ";</script>"
+
+
+def test_youtube_search_prefers_official_over_karaoke():
+    from tools import youtube_search as ys
+    html = _yt_html([("AAAAAAAAAAA", "[TJ노래방] 밤편지 - IU", "TJ KARAOKE", "4:20", False),
+                     ("BBBBBBBBBBB", "아이유 밤편지 가사", "웅키", "4:14", False),
+                     ("CCCCCCCCCCC", "IU '밤편지' MV", "이지금 [IU Official]", "4:14", True),
+                     ("DDDDDDDDDDD", "밤편지 1시간 듣기", "모음", "1:00:00", False)])
+    cands = ys.parse_results(html)
+    assert [c.video_id for c in cands] == ["AAAAAAAAAAA", "BBBBBBBBBBB", "CCCCCCCCCCC", "DDDDDDDDDDD"]
+    assert cands[3].seconds == 3600 and cands[2].official_artist
+    assert ys.pick(cands, "아이유 밤편지").video_id == "CCCCCCCCCCC"
+
+
+def test_youtube_search_handles_broken_page_and_genre():
+    from tools import youtube_search as ys
+    assert ys.parse_results("<html>바뀐 구조</html>") == []
+    assert ys.pick([], "x") is None
+    cands = ys.parse_results(_yt_html([("AAAAAAAAAAA", "재즈 노래방", "x", "3:00", False),
+                                       ("BBBBBBBBBBB", "카페 재즈 모음", "y", "2:00:00", False)]))
+    assert ys.pick(cands, "재즈").video_id == "BBBBBBBBBBB"     # 점수 낮아도 노래방이 아닌 첫 결과
+
+
+def test_open_youtube_music_plays_found_song_or_falls_back():
+    from tools import browser
+    from tools.youtube_search import Candidate
+    opened = []
+    song = Candidate("CCCCCCCCCCC", "IU '밤편지' MV", "이지금 [IU Official]", 254, True)
+    spec = {s.name: s for s in browser.make_specs(lambda u: opened.append(u) or True, lambda q: song)}["open_youtube_music"]
+    r = spec.handler(spec.args_model(query="아이유 밤편지"))
+    assert r.ok and opened[-1] == "https://music.youtube.com/watch?v=CCCCCCCCCCC" and "재생" in r.message
+
+    def boom(q):
+        raise OSError("오프라인")
+    for finder in (boom, lambda q: None, lambda q: Candidate("bad id!", "t", "c", 1)):
+        spec = {s.name: s for s in browser.make_specs(lambda u: opened.append(u) or True, finder)}["open_youtube_music"]
+        r = spec.handler(spec.args_model(query="아이유"))
+        assert r.ok and "/search?q=" in opened[-1] and "검색 화면" in r.message

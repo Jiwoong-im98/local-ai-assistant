@@ -1,4 +1,4 @@
-"""GUI 진입점: `.venv\Scripts\python -m app.gui_main` (spec §7). 콘솔은 `python -m app.main`."""
+"""GUI 진입점: `.venv\\Scripts\\python -m app.gui_main` (spec §7). 콘솔은 `python -m app.main`."""
 from __future__ import annotations
 
 import logging
@@ -26,7 +26,6 @@ def safety_info(cfg, assistant) -> dict:
 
 
 def main() -> int:
-    from PySide6.QtGui import QFont
     from PySide6.QtWidgets import QApplication, QMessageBox
 
     from gui.bridge import Bridge, LateApprover
@@ -34,7 +33,8 @@ def main() -> int:
 
     app = QApplication(sys.argv)
     app.setApplicationName("로컬 AI 비서")
-    app.setFont(QFont("Malgun Gothic", 10))
+    from gui import theme
+    theme.apply(app)
     try:
         cfg = load_config()
     except ValueError as e:
@@ -56,6 +56,7 @@ def main() -> int:
                      safety_info=safety_info(cfg, assistant), preload_voice=cfg.voice_preload)
     if health.error is not None:
         win.chat.view.add("⚠ " + health.error.user_message, "error")
+        win.header.set_online(False)
     win.show()
     return app.exec()
 

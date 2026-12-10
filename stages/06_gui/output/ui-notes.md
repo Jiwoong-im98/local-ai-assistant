@@ -54,6 +54,28 @@
 - **음성 Tool 결과:** `VoiceManager`는 `on_tool`을 넘기지 않습니다. 그래서 `Assistant.tool_listeners`에 등록해, 음성 턴의 Tool 결과도 화면에 바로 보이게 했습니다.
 - **QRunnable 대신 Python 스레드:** core가 이미 threading 기반이고, 창을 닫은 뒤 끝난 QRunnable이 Signal을 보내면 `RuntimeError: Signal source has been deleted`가 나는 것을 확인했기 때문입니다.
 
+## HUD 개편 1차 (2026-12-10, 화면정의서 v0.3)
+
+사용자 요청("자비스 같은 화려한 인터페이스", 글꼴 정리). 기능·Signal 연결·안전장치는 그대로 두고 겉모습과 배치만 바꿨다. 새 의존성 없음.
+
+| 파일 | 내용 |
+|---|---|
+| `gui/theme.py` (새) | 색·상태 색·글꼴 묶음, 앱 전체 스타일시트·팔레트 (`theme.apply(app)`, 대화 상자에도 적용) |
+| `gui/hud.py` (새) | `HudBackground`(격자), `HudPanel`(모서리 잘림·브래킷·제목), `ReactorCore`(QPainter 고리 애니메이션 30fps, 최소화 시 멈춤), `HudHeader`(시계·CPU·RAM·GPU 계기, psutil·NVML), `Readout` |
+| `gui/character.py` | CharacterPanel이 리액터 코어 안에 표정을 그림. API(set_state·flash·wake·mood·says)는 그대로 |
+| `gui/main_window.py` | 헤더 + [대화 기록 | 탭 | 고라 코어] 3단. 코어 패널은 모든 탭에서 보임. 좁은 창에서 패널 숨김 |
+| `chat_widget.py` · `voice_widget.py` · `approval_dialog.py` 등 | 말풍선 HUD 스타일(강조 막대), 둥근 발광 PTT 버튼, 승인 창 주황 경고 |
+
+| 실측 | 결과 |
+|---|---|
+| 애니메이션 CPU (오프스크린, 1320×820) | 대기 2.5%, 생각 중 4.1% (CPU 한 코어 기준) |
+| 최소 창 크기 | 약 560px 너비까지 줄어듦 (1100 미만 코어 패널·GPU 계기, 860 미만 대화 기록 숨김) |
+| 테스트 | GUI 21개 통과 (CharacterPanel·레이아웃 테스트 그대로) |
+
+![HUD 대화](screenshot_hud_chat.png)
+
+남은 것: 실제 소리 크기에 반응하는 파형(음성 모듈에서 레벨을 받아야 함), 테두리 없는 창·트레이(FR-66 Later). 실제 화면(DPI 배율, 실제 GPU 렌더링)에서의 모양은 사용자 확인 대기.
+
 ## 실측 · 발견
 
 | 항목 | 결과 |

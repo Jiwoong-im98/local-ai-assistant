@@ -22,7 +22,7 @@ class MemoryWidget(QWidget):
         intro = QLabel("고라가 기억하는 내용이에요. 대화 중에 \"기억해 줘\"라고 하면 여기에 저장되고, "
                        "질문과 관련 있는 기억만 골라서 참고해요. 비밀번호 같은 민감한 정보는 저장하지 않아요.")
         intro.setWordWrap(True)
-        intro.setStyleSheet("color:#7a6450;")
+        intro.setProperty("muted", True)
         self.search = QLineEdit()
         self.search.setPlaceholderText("기억 찾기…")
         self.count = QLabel("0개")
@@ -52,7 +52,7 @@ class MemoryWidget(QWidget):
         bottom.addWidget(self.del_btn)
 
         self.notice = QLabel("")
-        self.notice.setStyleSheet("color:#4e6b2e;")
+        self.notice.setProperty("tone", "ok")
         lay = QVBoxLayout(self)
         lay.addWidget(intro)
         lay.addLayout(top)

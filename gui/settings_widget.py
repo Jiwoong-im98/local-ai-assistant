@@ -28,7 +28,7 @@ class SettingsWidget(QWidget):
         self.tts_for_text = QCheckBox("텍스트 입력의 응답도 소리로 읽기")
         self.apply_btn = QPushButton("적용")
         self.notice = QLabel("")
-        self.notice.setStyleSheet("color:#2e7d32;")
+        self.notice.setProperty("tone", "ok")
 
         conv = QGroupBox("대화 모델")
         f1 = QFormLayout(conv)
@@ -77,7 +77,7 @@ class SettingsWidget(QWidget):
         lay.addWidget(tools)
         lay.addWidget(safety)
         note = QLabel("※ 모델·음색·소리로 읽기와 도구별 제한은 저장되어 다시 켜도 유지돼요.")
-        note.setStyleSheet("color:#7a6450; font-size:12px;")
+        note.setProperty("muted", True)
         note.setWordWrap(True)
         lay.addWidget(note)
         lay.addStretch(1)

@@ -1,6 +1,7 @@
 """메인 창 (spec §7, FR-60~65).
 
-왼쪽: 대화 기록 / 가운데 탭: 대화(+음성), 작업 이력, 설정 / 아래: 상태 표시줄.
+HUD 화면 (화면정의서 v0.3): 위 헤더(시계·시스템 계기) / 왼쪽 대화 기록 / 가운데 탭(대화·작업 이력·기억·설정)
+/ 오른쪽 고라 코어(상태·한마디·엔진 정보) / 아래 상태 표시줄.
 메인 스레드는 화면만 다루고, 대화·음성·모델 조회는 모두 Bridge 워커에서 실행한다.
 """
 from __future__ import annotations
@@ -15,8 +16,10 @@ from PySide6.QtWidgets import (QApplication, QHBoxLayout, QInputDialog, QLabel, 
 
 from gui.approval_dialog import ApprovalDialog
 from gui.bridge import Bridge, PendingApproval
+from gui import theme as T
 from gui.character import NAME, CharacterPanel, app_icon
 from gui.chat_widget import ChatWidget
+from gui.hud import HudBackground, HudHeader, HudPanel, Readout
 from gui.memory_widget import MemoryWidget
 from gui.settings_widget import SettingsWidget
 from gui.task_widget import TaskWidget
@@ -26,20 +29,6 @@ from llm.ollama_client import ChatResult
 from memory.conversation import describe_tool_record
 
 log = logging.getLogger(__name__)
-
-THEME = """
-QMainWindow, QWidget#side, QTabWidget::pane { background:#fbf6ef; }
-QTabBar::tab { background:#f1e6d8; color:#6b4423; padding:6px 14px; border-top-left-radius:8px;
-               border-top-right-radius:8px; margin-right:2px; }
-QTabBar::tab:selected { background:#fffaf3; font-weight:bold; }
-QPushButton { background:#fffaf3; border:1px solid #e0cdb5; border-radius:8px; padding:5px 12px; color:#5a4632; }
-QPushButton:hover { background:#f5e9d9; }
-QPushButton:disabled { color:#bba98f; }
-QListWidget { background:#fffaf3; border:1px solid #eadbc8; border-radius:8px; }
-QListWidget::item:selected { background:#c9a27a; color:white; }
-QTextEdit, QPlainTextEdit { background:white; border:1px solid #e0cdb5; border-radius:8px; }
-QStatusBar { background:#f1e6d8; color:#6b4423; }
-"""
 
 # Tool 결과 → (표정, 고라의 말)
 TOOL_MOOD = {"success": ("cheer", "해냈어요!"), "unverified": ("curious", "했는데, 잘 됐는지 확인해 주세요."),
@@ -86,8 +75,8 @@ class MainWindow(QMainWindow):
         self._pending_dialogs: list[ApprovalDialog] = []
         self.setWindowTitle(f"{NAME} · AI 음성 비서")
         self.setWindowIcon(app_icon())
-        self.setStyleSheet(THEME)
-        self.resize(1180, 780)
+        T.apply(QApplication.instance())
+        self.resize(1320, 820)
 
         # ---- 위젯
         self.history = QListWidget()
@@ -95,48 +84,77 @@ class MainWindow(QMainWindow):
         self.history.setTextElideMode(Qt.TextElideMode.ElideRight)  # 긴 제목은 … 로
         self.new_btn = QPushButton("+ 새 대화")
         self.del_btn = QPushButton("삭제")
-        side = QWidget()
+        self.del_btn.setObjectName("danger")
+        side = HudPanel("대화 기록", "LOG")
         side.setObjectName("side")
-        sl = QVBoxLayout(side)
-        sl.setContentsMargins(0, 0, 0, 0)
-        sl.addWidget(QLabel("대화 기록"))
-        sl.addWidget(self.history, 1)
+        side.shrinkable = True
+        side.body().addWidget(self.history, 1)
         row = QHBoxLayout()
         row.addWidget(self.new_btn)
         row.addWidget(self.del_btn)
-        sl.addLayout(row)
+        side.body().addLayout(row)
 
         self.chat = ChatWidget()
         self.voice_w = VoiceWidget()
         self.character = CharacterPanel()
         chat_page = QWidget()
-        page = QHBoxLayout(chat_page)
-        left = QVBoxLayout()
-        left.addWidget(self.chat, 1)
-        left.addWidget(self.voice_w)
-        page.addLayout(left, 1)
-        right = QVBoxLayout()
-        right.addWidget(self.character)
-        right.addStretch(1)
-        page.addLayout(right)
+        page = QVBoxLayout(chat_page)
+        page.setContentsMargins(8, 8, 8, 8)
+        page.addWidget(self.chat, 1)
+        page.addWidget(self.voice_w)
         self.tasks = TaskWidget()
         self.memories = MemoryWidget()
         self.settings = SettingsWidget()
         self.tabs = QTabWidget()
-        self.tabs.addTab(chat_page, "대화")
-        self.tabs.addTab(self.tasks, "작업 이력")
-        self.tabs.addTab(self.memories, "기억")
-        self.tabs.addTab(self.settings, "설정")
+        self.tabs.addTab(chat_page, "01  대화")
+        self.tabs.addTab(self.tasks, "02  작업 이력")
+        self.tabs.addTab(self.memories, "03  기억")
+        self.tabs.addTab(self.settings, "04  설정")
         if getattr(assistant, "memory", None) is None:
             self.memories.setEnabled(False)
             self.memories.notice.setText("기억 기능이 꺼져 있어요.")
 
+        # 오른쪽: 고라 코어 + 엔진 정보 (어느 탭에서도 보임)
+        self.readout = Readout([("model", "MODEL"), ("stt", "STT"), ("tts", "TTS"), ("mic", "MIC"),
+                                ("level", "권한")])
+        self.current_task = QLabel("현재 작업 없음")
+        self.current_task.setWordWrap(True)
+        self.current_task.setProperty("muted", True)
+        self.current_task.setFont(T.font("hud", 11, spacing=1))
+        core = HudPanel("고라 코어", "CORE")
+        self.side_panel, self.core_panel = side, core
+        core.shrinkable = True
+        core.setMaximumWidth(320)
+        core.body().addWidget(self.character)
+        core.body().addSpacing(6)
+        sys_title = QLabel("SYSTEM")
+        sys_title.setFont(T.font("hud", 11, bold=True, spacing=3))
+        sys_title.setStyleSheet(f"color:{T.CYAN};")
+        core.body().addWidget(sys_title)
+        core.body().addWidget(self.readout)
+        core.body().addWidget(self.current_task)
+        core.body().addStretch(1)
+
         split = QSplitter()
+        split.setHandleWidth(10)
         split.addWidget(side)
         split.addWidget(self.tabs)
+        split.addWidget(core)
         split.setStretchFactor(1, 1)
-        split.setSizes([220, 960])
-        self.setCentralWidget(split)
+        split.setCollapsible(1, False)
+        split.setSizes([230, 780, 300])
+
+        self.header = HudHeader()
+        bg = HudBackground()
+        root = QVBoxLayout(bg)
+        root.setContentsMargins(0, 0, 0, 0)
+        root.setSpacing(0)
+        root.addWidget(self.header)
+        body = QHBoxLayout()
+        body.setContentsMargins(12, 12, 12, 10)
+        body.addWidget(split)
+        root.addLayout(body, 1)
+        self.setCentralWidget(bg)
 
         self.ai_state = QLabel("대기")
         self.voice_info = QLabel("")
@@ -177,7 +195,11 @@ class MainWindow(QMainWindow):
         if geometry:
             self.restoreGeometry(QByteArray.fromBase64(geometry.encode()))
         self.settings.set_models([], assistant.client.model)
+        self.readout.set("model", assistant.client.model)
+        self.readout.set("stt", "준비 전")
+        self.readout.set("tts", "준비 전")
         if safety_info:
+            self.readout.set("level", str(safety_info.get("level", "-")).split(" —")[0])
             self.settings.set_safety(safety_info.get("level", "-"), safety_info.get("roots", []),
                                      safety_info.get("apps", []))
         self.refresh_history()
@@ -194,6 +216,10 @@ class MainWindow(QMainWindow):
     def set_ai_state(self, text: str) -> None:
         self.ai_state.setText(text)
         self.character.set_state(text.rstrip("…"))
+
+    def set_current_task(self, text: str | None) -> None:
+        self.tasks.set_current(text)
+        self.current_task.setText(f"▸ {text}" if text else "현재 작업 없음")
 
     def _set_busy(self, busy: bool) -> None:
         self.chat.set_busy(busy)
@@ -227,13 +253,13 @@ class MainWindow(QMainWindow):
 
     def _on_tool(self, out) -> None:
         self.chat.view.add(f"{TOOL_ICON.get(out.outcome.value, '?')} [{out.tool_name}] {out.message}", "tool")
-        self.tasks.set_current(f"{out.tool_name} — {out.message}")
+        self.set_current_task(f"{out.tool_name} — {out.message}")
         mood = TOOL_MOOD.get(out.outcome.value, ("sad", "앗, 잘 안 됐어요."))
         self.character.flash(*mood)
 
     def _on_turn_finished(self, result, err) -> None:
         self._set_busy(False)
-        self.tasks.set_current(None)
+        self.set_current_task(None)
         if err is not None:
             self.chat.end_reply()
             self._show_error(err)
@@ -348,7 +374,7 @@ class MainWindow(QMainWindow):
         dlg = ApprovalDialog(pending, self)
         self._pending_dialogs.append(dlg)
         dlg.finished.connect(lambda _r: self._pending_dialogs.remove(dlg) if dlg in self._pending_dialogs else None)
-        self.tasks.set_current(f"승인 대기: {pending.request.summary}")
+        self.set_current_task(f"승인 대기: {pending.request.summary}")
         self.character.set_state("승인 대기", "이거 해도 될까요? 확인해 주세요.")
         dlg.open()
 
@@ -367,6 +393,7 @@ class MainWindow(QMainWindow):
             if err is not None:
                 self.voice_w.set_available(False, str(err))
                 self.voice_info.setText("음성 준비 실패")
+                self.readout.set("stt", "실패")
                 self.character.set_state("사용 불가")
                 return
             info = result or {}
@@ -378,12 +405,15 @@ class MainWindow(QMainWindow):
                 if not self.bridge.busy:
                     self.character.set_state("대기", "준비 완료! 무엇을 도와드릴까요?")
             self.voice_info.setText(f"인식 {stt} · 합성 {tts}")
+            self.readout.set("stt", str(stt))
+            self.readout.set("tts", str(tts))
             self.settings.stt_label.setText(str(stt))
             try:
                 self.settings.mic_label.setText(self.voice.recorder.check_device())
             except AssistantError as e:
                 self.settings.mic_label.setText(e.user_message)
             self.voice_w.set_devices(self.settings.mic_label.text())
+            self.readout.set("mic", self.settings.mic_label.text())
         elif tag == "voice_change" and err is not None:
             self._show_error(err)
 
@@ -456,7 +486,7 @@ class MainWindow(QMainWindow):
             self.memories.show_memories(mem.list())
 
     def _memory_notice(self, text: str, ok: bool = True) -> None:
-        self.memories.notice.setStyleSheet(f"color:{'#4e6b2e' if ok else '#8a2c1c'};")
+        self.memories.notice.setStyleSheet(f"color:{T.GREEN if ok else T.RED};")
         self.memories.notice.setText(text)
 
     def add_memory(self, text: str) -> None:
@@ -528,12 +558,23 @@ class MainWindow(QMainWindow):
             self.tts_voice = voice
         if voice and self.voice is not None:
             self.bridge.run_job("voice_change", lambda: _set_tts_voice(self.voice.tts, voice))
+        self.readout.set("model", self.assistant.client.model)
         self._save_settings({"llm_model": self.assistant.client.model, "tts_voice": self.tts_voice,
                              "tts_for_text": self.tts_for_text})
         self.settings.notice.setText(f"적용하고 저장했어요 · 모델 {self.assistant.client.model} · 음색 {voice}"
                                      f" · 텍스트 읽기 {'켬' if self.tts_for_text else '끔'}")
 
     # ------------------------------------------------------------------ 종료
+
+    # 창이 좁으면 오른쪽 코어 패널, 더 좁으면 대화 기록 패널을 숨긴다 (작은 노트북 화면)
+    CORE_MIN_WIDTH = 1100
+    SIDE_MIN_WIDTH = 860
+
+    def resizeEvent(self, e) -> None:  # noqa: N802
+        super().resizeEvent(e)
+        w = self.width()
+        self.core_panel.setVisible(w >= self.CORE_MIN_WIDTH)
+        self.side_panel.setVisible(w >= self.SIDE_MIN_WIDTH)
 
     def closeEvent(self, e: QCloseEvent) -> None:  # noqa: N802
         self._save_settings({"window_geometry": bytes(self.saveGeometry().toBase64()).decode()})

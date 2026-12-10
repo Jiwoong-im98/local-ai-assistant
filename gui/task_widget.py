@@ -20,7 +20,7 @@ class TaskWidget(QWidget):
     def __init__(self) -> None:
         super().__init__()
         self.current = QLabel("현재 작업: 없음")
-        self.current.setStyleSheet("font-weight:bold;")
+        self.current.setStyleSheet("font-weight:bold; color:#3fe0ff;")
         self.refresh_btn = QPushButton("새로고침")
         self.filter = QComboBox()
         self.filter.addItems(list(FILTERS))

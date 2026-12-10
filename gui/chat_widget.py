@@ -6,15 +6,21 @@ from PySide6.QtGui import QKeyEvent
 from PySide6.QtWidgets import (QFrame, QHBoxLayout, QLabel, QPlainTextEdit, QPushButton, QScrollArea,
                                QSizePolicy, QVBoxLayout, QWidget)
 
-# 고라 캐릭터 시트의 색 (크림·브라운·연두)
+from gui import theme as T
+
+# 말풍선 종류 → (배경, 글자색, 정렬). HUD 테마 (화면정의서 v0.3)
 STYLE = {
-    "user": ("#9c6b3e", "white", Qt.AlignmentFlag.AlignRight),
-    "assistant": ("white", "#3e2f22", Qt.AlignmentFlag.AlignLeft),
-    "tool": ("#eef3e2", "#4e6b2e", Qt.AlignmentFlag.AlignLeft),
-    "error": ("#fbe4df", "#8a2c1c", Qt.AlignmentFlag.AlignLeft),
-    "info": ("transparent", "#9a8670", Qt.AlignmentFlag.AlignHCenter),
+    "user": (T.USER_BG, T.TEXT, Qt.AlignmentFlag.AlignRight),
+    "assistant": ("rgba(11,26,42,0.92)", T.TEXT, Qt.AlignmentFlag.AlignLeft),
+    "tool": ("rgba(71,245,160,0.06)", T.GREEN, Qt.AlignmentFlag.AlignLeft),
+    "error": ("rgba(255,84,104,0.10)", "#ffb3bd", Qt.AlignmentFlag.AlignLeft),
+    "info": ("transparent", T.MUTED, Qt.AlignmentFlag.AlignHCenter),
 }
-BORDER = {"assistant": "#eadbc8", "tool": "#d6e2bf", "error": "#f2c4b9"}
+# 종류 → (테두리, 강조 막대 쪽, 강조색)
+BORDER = {"user": (T.CYAN_DIM, "right", T.CYAN), "assistant": (T.LINE, "left", T.CYAN),
+          "tool": ("#174a3a", "left", T.GREEN), "error": ("#5a1f2a", "left", T.RED)}
+FONT = {"user": ("body", 14), "assistant": ("body", 14), "tool": ("mono", 12), "error": ("body", 13),
+        "info": ("hud", 12)}
 
 
 class Bubble(QLabel):
@@ -25,11 +31,13 @@ class Bubble(QLabel):
         self.setWordWrap(True)
         self.setTextFormat(Qt.TextFormat.PlainText)
         self.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
-        font = self.font()
-        font.setPixelSize(12 if kind in ("tool", "info") else 14)  # 너비 계산과 같은 글꼴을 쓰도록 코드로 지정
-        self.setFont(font)
-        border = f"border:1px solid {BORDER[kind]};" if kind in BORDER else ""
-        self.setStyleSheet(f"background:{bg}; color:{fg}; border-radius:14px; padding:9px 13px; {border}")
+        self.setFont(T.font(*FONT[kind]))  # 너비 계산과 같은 글꼴을 쓰도록 코드로 지정
+        border = ""
+        if kind in BORDER:
+            line, side, accent = BORDER[kind]
+            border = f"border:1px solid {line}; border-{side}:3px solid {accent};"
+        pad = "5px 10px" if kind in ("tool", "info") else "9px 13px"
+        self.setStyleSheet(f"background:{bg}; color:{fg}; border-radius:2px; padding:{pad}; {border}")
         self.setSizePolicy(QSizePolicy.Policy.Preferred, QSizePolicy.Policy.Minimum)
         self.limit = self.MAX_WIDTH
         self._fit()
@@ -53,7 +61,7 @@ class Bubble(QLabel):
         fm = self.fontMetrics()
         longest = max((fm.horizontalAdvance(line) for line in (self.text() or " ").split("\n")), default=0)
         self.setMaximumWidth(self.limit)
-        self.setMinimumWidth(min(self.limit, longest + 30))
+        self.setMinimumWidth(min(self.limit, longest + 44))   # 안쪽 여백 26 + 테두리 4 + 여유
 
 
 class ChatView(QScrollArea):
@@ -66,9 +74,11 @@ class ChatView(QScrollArea):
         self.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
         inner = QWidget()
         inner.setObjectName("chatInner")
-        inner.setStyleSheet("#chatInner { background:#fffaf3; }")
+        inner.setStyleSheet("#chatInner { background:transparent; }")
+        self.viewport().setStyleSheet("background:transparent;")
         self._layout = QVBoxLayout(inner)
-        self._layout.setSpacing(6)
+        self._layout.setSpacing(8)
+        self._layout.setContentsMargins(10, 10, 14, 10)
         self._layout.addStretch(1)
         self.setWidget(inner)
         self.bubbles: list[Bubble] = []
@@ -132,7 +142,7 @@ class ChatInput(QPlainTextEdit):
 
     def __init__(self) -> None:
         super().__init__()
-        self.setPlaceholderText("고라에게 말 걸기… Enter로 보내고, 줄바꿈은 Shift+Enter")
+        self.setPlaceholderText("▸ 고라에게 말 걸기…   Enter 전송 · Shift+Enter 줄바꿈")
         self.setFixedHeight(64)
 
     def keyPressEvent(self, e: QKeyEvent) -> None:  # noqa: N802
@@ -150,8 +160,11 @@ class ChatWidget(QWidget):
         super().__init__()
         self.view = ChatView()
         self.input = ChatInput()
-        self.send_btn = QPushButton("보내기")
-        self.cancel_btn = QPushButton("중단")
+        self.send_btn = QPushButton("전송  ▶")
+        self.cancel_btn = QPushButton("■  중단")
+        self.cancel_btn.setObjectName("danger")
+        for btn in (self.send_btn, self.cancel_btn):
+            btn.setMinimumWidth(92)
         self.cancel_btn.setEnabled(False)
         self.cancel_btn.setToolTip("응답 생성·말하기를 멈춥니다")
         row = QHBoxLayout()

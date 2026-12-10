@@ -2,12 +2,9 @@
 from __future__ import annotations
 
 from PySide6.QtCore import Qt, Signal
-from PySide6.QtWidgets import QHBoxLayout, QLabel, QPushButton, QWidget
+from PySide6.QtWidgets import QHBoxLayout, QLabel, QPushButton, QSizePolicy, QWidget
 
-STATE_COLORS = {
-    "대기": "#2e7d32", "녹음 중": "#c62828", "인식 중": "#ef6c00", "생각 중": "#1565c0",
-    "말하는 중": "#6a1b9a", "오류": "#b71c1c", "준비 중": "#757575", "사용 불가": "#9e9e9e",
-}
+from gui import theme as T
 
 
 class VoiceWidget(QWidget):
@@ -16,14 +13,21 @@ class VoiceWidget(QWidget):
 
     def __init__(self) -> None:
         super().__init__()
-        self.button = QPushButton("🎙 누르고 말하기 (F9)")
-        self.button.setMinimumHeight(40)
+        self.button = QPushButton("◉  누르고 말하기    F9")
+        self.button.setObjectName("ptt")
+        self.button.setMinimumHeight(44)
+        self.button.setMinimumWidth(190)
         self.button.setToolTip("누르고 있는 동안 녹음하고, 떼면 인식해서 답합니다")
         self.state_label = QLabel()
         self.device_label = QLabel()
-        self.device_label.setStyleSheet("color:#666; font-size:12px;")
+        self.device_label.setFont(T.font("hud", 11, spacing=1))
+        self.device_label.setProperty("muted", True)
+        self.device_label.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Preferred)
+        self.device_label.setAlignment(Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter)
+        self.state_label.setFont(T.font("hud", 13, bold=True, spacing=1.5))
         lay = QHBoxLayout(self)
-        lay.setContentsMargins(0, 4, 0, 4)
+        lay.setContentsMargins(4, 6, 4, 2)
+        lay.setSpacing(14)
         lay.addWidget(self.button)
         lay.addWidget(self.state_label)
         lay.addStretch(1)
@@ -33,13 +37,13 @@ class VoiceWidget(QWidget):
         self.set_state("준비 중")
 
     def set_state(self, state: str) -> None:
-        color = STATE_COLORS.get(state, "#555")
-        self.state_label.setText(f"● {state}")
-        self.state_label.setStyleSheet(f"color:{color}; font-weight:bold;")
+        color, code = T.STATE_STYLE.get(state, (T.MUTED, ""))
+        self.state_label.setText(f"● {state}" + (f"  ·  {code}" if code else ""))
+        self.state_label.setStyleSheet(f"color:{color};")
         self.button.setDown(state == "녹음 중")
 
     def set_devices(self, text: str) -> None:
-        self.device_label.setText(text)
+        self.device_label.setText(f"MIC  {text}" if text else "")
 
     def set_available(self, ok: bool, reason: str = "") -> None:
         self.button.setEnabled(ok)

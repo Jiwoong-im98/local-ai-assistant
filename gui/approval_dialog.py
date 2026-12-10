@@ -4,6 +4,7 @@ from __future__ import annotations
 from PySide6.QtCore import Qt, QTimer
 from PySide6.QtWidgets import QDialog, QDialogButtonBox, QHBoxLayout, QLabel, QVBoxLayout
 
+from gui import theme as T
 from gui.bridge import PendingApproval
 from gui.character import NAME, pixmap, rounded
 
@@ -15,25 +16,33 @@ class ApprovalDialog(QDialog):
         req = pending.request
         self.setWindowTitle("작업 승인 필요")
         self.setModal(True)
-        self.setMinimumWidth(460)
+        self.setMinimumWidth(500)
+        self.setStyleSheet(f"QDialog {{ background:{T.BG}; border:1px solid {T.AMBER}; }}")
         self.remaining = int(req.timeout_s)
-        title = QLabel(f"🔐 {NAME}가 위험도 <b>{req.risk.label}</b> 작업을 하려고 해요. 해도 될까요?")
+        head = QLabel("⚠  AUTHORIZATION REQUIRED")
+        head.setFont(T.font("hud", 13, bold=True, spacing=2.5))
+        head.setStyleSheet(f"color:{T.AMBER};")
+        title = QLabel(f"{NAME}가 위험도 <b style='color:{T.AMBER}'>{req.risk.label}</b> 작업을 하려고 해요. 해도 될까요?")
         title.setWordWrap(True)
-        title.setStyleSheet("font-size:14px; color:#5a4632;")
+        title.setStyleSheet(f"font-size:14px; color:{T.TEXT};")
         title.setTextFormat(Qt.TextFormat.RichText)
         self.summary = QLabel(req.summary)
         self.summary.setWordWrap(True)
         self.summary.setTextFormat(Qt.TextFormat.PlainText)  # 경로·문자열을 HTML로 해석하지 않음
-        self.summary.setStyleSheet("font-size:16px; font-weight:bold; padding:12px; background:#fff3dc;"
-                                   "border:1px solid #e8cf9e; border-radius:10px; color:#4a3520;")
+        self.summary.setStyleSheet(f"font-size:16px; font-weight:bold; padding:12px; background:rgba(255,181,71,0.08);"
+                                   f"border:1px solid #5a4318; border-left:3px solid {T.AMBER}; border-radius:2px;"
+                                   f"color:#ffe2b3;")
         face = QLabel()
-        face.setPixmap(rounded(pixmap("curious"), 88, radius=16))
+        face.setPixmap(rounded(pixmap("curious"), 88))
+        face.setStyleSheet(f"border:2px solid {T.AMBER}; border-radius:46px;")
         face.setFixedSize(92, 92)
         self.countdown = QLabel()
-        self.countdown.setStyleSheet("color:#777;")
+        self.countdown.setProperty("muted", True)
+        self.countdown.setFont(T.font("hud", 12, spacing=1))
         self.buttons = QDialogButtonBox()
         self.run_btn = self.buttons.addButton("실행", QDialogButtonBox.ButtonRole.AcceptRole)
         self.cancel_btn = self.buttons.addButton("취소", QDialogButtonBox.ButtonRole.RejectRole)
+        self.run_btn.setObjectName("danger")
         self.cancel_btn.setDefault(True)   # Enter를 눌러도 취소
         self.cancel_btn.setAutoDefault(True)
         self.run_btn.setAutoDefault(False)
@@ -42,6 +51,7 @@ class ApprovalDialog(QDialog):
         for b in (self.run_btn, self.cancel_btn):
             b.setMinimumSize(96, 34)
         text = QVBoxLayout()
+        text.addWidget(head)
         text.addWidget(title)
         text.addWidget(self.summary)
         text.addWidget(self.countdown)

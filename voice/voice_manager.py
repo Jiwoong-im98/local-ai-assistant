@@ -17,6 +17,7 @@ from llm.ollama_client import ChatResult
 from voice.audio import SILENT_PEAK, AudioClip, NoSpeechError, SilentInputError, Transcript
 from voice.speaker import Speaker
 from voice.tts_engine import SentenceSplitter
+from voice.wake import follow_up_command, strip_wake
 
 log = logging.getLogger(__name__)
 
@@ -188,14 +189,14 @@ class VoiceManager:
             self._busy.release()
 
     def speak_reply(self, text: str, *, on_token: Callable[[str], None] | None = None,
-                    cancel: threading.Event | None = None) -> VoiceTurn:
-        """텍스트 입력에 대한 응답을 생성하면서 말한다 (/tts on 일 때)."""
+                    cancel: threading.Event | None = None, mode: str = "text") -> VoiceTurn:
+        """텍스트(또는 호출어 뒤 명령)에 대한 응답을 생성하면서 말한다 (/tts on·호출어 모드)."""
         if not self._busy.acquire(blocking=False):
             raise RuntimeError("음성 처리 중입니다")
         turn = VoiceTurn()
         t0 = time.perf_counter()
         try:
-            turn.reply, turn.spoke_all, turn.error = self._reply(text, "text", on_token, cancel, True,
+            turn.reply, turn.spoke_all, turn.error = self._reply(text, mode, on_token, cancel, True,
                                                                  turn.timings, t0)
             return turn
         except AssistantError as e:
@@ -245,3 +246,42 @@ class VoiceManager:
 
     def stop_speaking(self) -> None:
         self.speaker.stop()
+
+    # ------------------------------------------------------------------ 호출어 모드
+
+    def hear(self, clip: AudioClip, follow_up: bool = False) -> WakeHit | None:
+        """계속 듣기에서 잘라 온 말 → 호출어로 시작하면 WakeHit, 아니면 None.
+
+        follow_up: 고라가 방금 대답한 직후라 호출어 없이도 받는 구간. 처리 중이면(다른 턴) 무시한다.
+        호출어가 아닌 말은 내용을 로그에 남기지 않는다.
+        """
+        if self._busy.locked() or clip.duration_s < self.min_audio_s:
+            return None
+        try:
+            tr = self.stt.transcribe(clip)
+        except AssistantError as e:
+            log.warning("호출어 인식 실패: %s", type(e).__name__)
+            return None
+        cmd = follow_up_command(tr.text) if follow_up else strip_wake(tr.text)
+        if cmd is None:
+            log.debug("호출어 아님 (%.1fs)", clip.duration_s)
+            return None
+        return WakeHit(cmd, tr)
+
+    def acknowledge(self, text: str = "네?") -> None:
+        """'고라야'만 불렸을 때 짧게 대답한다."""
+        if not self._busy.acquire(blocking=False):
+            return
+        try:
+            self.speaker.begin()
+            self.speaker.say(text)
+            self.speaker.finish()
+        finally:
+            self._set(VoiceState.IDLE)
+            self._busy.release()
+
+
+@dataclass
+class WakeHit:
+    command: str              # 호출어를 뗀 명령 ("" = 호출어만)
+    transcript: Transcript

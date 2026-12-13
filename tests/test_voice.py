@@ -483,3 +483,156 @@ def test_preload_reports_llm_failure_without_crashing():
     vm.llm_warmup = broken
     info = vm.preload()
     assert info["llm"].startswith("실패") and info["stt"] == "fake"
+
+
+# ------------------------------------------------------------------ 호출어 대기 모드 ("고라야")
+
+def test_strip_wake_accepts_wake_word_variants():
+    from voice.wake import strip_wake
+    assert strip_wake("고라야 볼륨 20으로 해줘.") == "볼륨 20으로 해줘."
+    assert strip_wake("고라야, 메모장 열어줘") == "메모장 열어줘"
+    assert strip_wake("고라야") == "" and strip_wake("고라야!") == ""
+    assert strip_wake("고라 지금 몇 시야?") == "지금 몇 시야?"
+    assert strip_wake("음, 고라야 음악 틀어줘") == "음악 틀어줘"
+    assert strip_wake("골라야 불 꺼줘") == "불 꺼줘"
+
+
+def test_strip_wake_ignores_other_speech():
+    from voice.wake import strip_wake
+    for text in ["오늘 날씨 좋다.", "골라 줘", "고라니가 나왔대", "너 고라야?", "", "시청해 주셔서 감사합니다."]:
+        assert strip_wake(text) is None, text
+
+
+def test_follow_up_accepts_plain_speech_but_not_hallucinations():
+    from voice.wake import follow_up_command
+    assert follow_up_command("다음 곡 틀어줘") == "다음 곡 틀어줘"
+    assert follow_up_command("고라야 볼륨 올려") == "볼륨 올려"
+    for text in ["시청해 주셔서 감사합니다.", "구독과 좋아요 부탁드립니다", "네.", " ", "감사합니다."]:
+        assert follow_up_command(text) is None, text
+
+
+def _probs_by_loudness(frames):
+    import numpy as _np
+    return (_np.abs(frames.reshape(-1, 512)).max(axis=1) > 0.1).astype("float32")
+
+
+def test_segmenter_cuts_utterances_and_skips_blips():
+    import numpy as _np
+    from voice.wake import FRAME, Segmenter
+    seg = Segmenter(_probs_by_loudness)
+    silence, speech = _np.zeros(FRAME * 30, "float32"), _np.full(FRAME * 30, 0.5, "float32")  # 각 0.96초
+    blip = _np.full(FRAME * 2, 0.5, "float32")                                                 # 64ms 잡음
+    out = []
+    for chunk in (silence, speech, silence, blip, silence, speech[:1000], speech[1000:], silence):
+        out += seg.feed(chunk)
+    assert len(out) == 2                               # 짧은 잡음은 버림, 쪼개 들어온 말도 한 덩어리
+    assert all(0.9 < len(u) / 16000 < 1.6 for u in out)  # 앞 여유 0.3s + 말 + 끝 0.2s
+    assert not seg.in_speech
+
+
+def test_segmenter_splits_very_long_speech():
+    import numpy as _np
+    from voice.wake import FRAME, Segmenter
+    seg = Segmenter(_probs_by_loudness, max_s=2.0)
+    out = seg.feed(_np.full(FRAME * 140, 0.5, "float32"))   # 4.5초 연속
+    assert len(out) == 2 and all(len(u) / 16000 <= 2.1 for u in out)
+
+
+class _FakeStream:
+    def __init__(self, cb):
+        self.cb, self.started, self.closed = cb, False, False
+
+    def start(self):
+        self.started = True
+
+    def stop(self):
+        pass
+
+    def close(self):
+        self.closed = True
+
+    def push(self, x):
+        import numpy as _np
+        self.cb(_np.asarray(x, "float32").reshape(-1, 1), len(x), None, None)
+
+
+def _listener(**kw):
+    import time as _t
+    from voice.wake import WakeListener
+    got, streams = [], []
+
+    def factory(cb):
+        streams.append(_FakeStream(cb))
+        return streams[-1]
+    wl = WakeListener(got.append, prob_fn=_probs_by_loudness, stream_factory=factory, **kw)
+    wl.start()
+
+    def wait(cond, s=2.0):
+        end = _t.monotonic() + s
+        while _t.monotonic() < end and not cond():
+            _t.sleep(0.01)
+        return cond()
+    return wl, got, streams[0], wait
+
+
+def test_wake_listener_emits_utterances_and_respects_pause():
+    import numpy as _np
+    from voice.wake import FRAME
+    paused = {"on": False}
+    wl, got, stream, wait = _listener(paused=lambda: paused["on"])
+    try:
+        quiet, loud = _np.full(FRAME * 30, 0.02, "float32"), _np.full(FRAME * 20, 0.5, "float32")
+        for x in (quiet, loud, quiet):
+            stream.push(x)
+        assert wait(lambda: len(got) == 1)
+        paused["on"] = True                  # 고라가 말하는 중 → 들은 소리 버림
+        for x in (loud, quiet):
+            stream.push(x)
+        assert not wait(lambda: len(got) > 1, 0.4)
+        paused["on"] = False
+        for x in (quiet, loud, quiet):
+            stream.push(x)
+        assert wait(lambda: len(got) == 2)
+    finally:
+        wl.stop()
+    assert stream.closed and not wl.running
+
+
+def test_wake_listener_warns_once_when_mic_is_silent(monkeypatch):
+    import numpy as _np
+    from voice.wake import FRAME, WakeListener
+    monkeypatch.setattr(WakeListener, "SILENT_CHECK_S", 0.05)
+    warned = []
+    wl, got, stream, wait = _listener(on_silent=lambda: warned.append(1))
+    try:
+        import time as _t
+        for _ in range(3):
+            stream.push(_np.zeros(FRAME * 4, "float32"))
+            _t.sleep(0.05)
+        assert wait(lambda: warned == [1]) and not got
+    finally:
+        wl.stop()
+
+
+def test_hear_returns_command_only_for_wake_word():
+    import numpy as _np
+    clip = AudioClip(_np.full(16000, 0.1, "float32"), 16000)
+    vm, _, _ = manager(stt=FakeSTT("고라야 볼륨 20으로 해줘"))
+    hit = vm.hear(clip)
+    assert hit.command == "볼륨 20으로 해줘"
+    vm, _, _ = manager(stt=FakeSTT("오늘 날씨 좋다"))
+    assert vm.hear(clip) is None
+    assert vm.hear(clip, follow_up=True).command == "오늘 날씨 좋다"   # 대답 직후엔 호출어 없이도
+    vm, _, _ = manager(stt=FakeSTT("고라야"))
+    assert vm.hear(clip).command == ""
+    vm._busy.acquire()                          # 다른 턴 처리 중이면 듣지 않음
+    assert vm.hear(clip) is None
+    vm._busy.release()
+
+
+def test_acknowledge_speaks_short_answer_and_voice_mode_reply():
+    vm, states, parts = manager()
+    vm.acknowledge()
+    assert parts["player"].played and states[-1] is VoiceState.IDLE
+    turn = vm.speak_reply("볼륨 20으로 해줘", mode="voice")
+    assert turn.reply is not None and parts["assistant"].calls[-1] == ("볼륨 20으로 해줘", "voice")

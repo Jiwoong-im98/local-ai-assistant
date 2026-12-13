@@ -249,20 +249,22 @@ class VoiceManager:
 
     # ------------------------------------------------------------------ 호출어 모드
 
-    def hear(self, clip: AudioClip, follow_up: bool = False) -> WakeHit | None:
+    def hear(self, clip: AudioClip, follow_up: bool = False, barge_in: bool = False) -> WakeHit | None:
         """계속 듣기에서 잘라 온 말 → 호출어로 시작하면 WakeHit, 아니면 None.
 
         follow_up: 고라가 방금 대답한 직후라 호출어 없이도 받는 구간. 처리 중이면(다른 턴) 무시한다.
+        barge_in: 고라가 대답하는 중에 끼어들기. 처리 중이어도 듣되, 호출어로 시작하는 말만 받는다
+                  (고라 자신의 목소리·주변 소리에 반응하지 않도록 이어 말하기는 적용하지 않음).
         호출어가 아닌 말은 내용을 로그에 남기지 않는다.
         """
-        if self._busy.locked() or clip.duration_s < self.min_audio_s:
+        if (self._busy.locked() and not barge_in) or clip.duration_s < self.min_audio_s:
             return None
         try:
             tr = self.stt.transcribe(clip)
         except AssistantError as e:
             log.warning("호출어 인식 실패: %s", type(e).__name__)
             return None
-        cmd = follow_up_command(tr.text) if follow_up else strip_wake(tr.text)
+        cmd = follow_up_command(tr.text) if (follow_up and not barge_in) else strip_wake(tr.text)
         if cmd is None:
             log.debug("호출어 아님 (%.1fs)", clip.duration_s)
             return None

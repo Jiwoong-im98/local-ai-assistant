@@ -25,8 +25,9 @@ FRAME = 512                       # Silero VAD 프레임 (16kHz에서 32ms)
 FRAME_S = FRAME / STT_SAMPLE_RATE
 
 # 실측(2026-12-13, Supertonic F1·M1 → Whisper): "고라야" 6/6 정확, "고라,"는 "고라"·"고라즉"으로 적힘.
-# "골라 줘"처럼 흔한 말에는 반응하지 않도록 '골라'는 '골라야'만 받는다.
-_WAKE = re.compile(r"^[\s\W]*(?:(?:음|어|아|저기|헤이|hey)[\s,.!~]+)?(?:고라(?:야|아)?|코라야|골라야)"
+# "골라 줘"처럼 흔한 말에는 반응하지 않도록 '골라'·'구라'는 '야'가 붙을 때만 받는다
+# (실사용 기록에서 '고라야'가 '구라야'로 적힌 사례 있음).
+_WAKE = re.compile(r"^[\s\W]*(?:(?:음|어|아|저기|헤이|hey)[\s,.!~]+)?(?:고라(?:야|아)?|코라야|골라야|구라야)"
                    r"(?=[\s,.!?~]|$)[\s,.!?~]*", re.I)
 # Whisper가 잡음·무음에서 자주 지어내는 문장 (후속 대화 모드에서 명령으로 받지 않음)
 _HALLUCINATION = re.compile(r"시청해\s*주셔서|구독|좋아요|MBC\s*뉴스|자막|다음 영상|감사합니다\.?$")
@@ -38,6 +39,14 @@ def strip_wake(text: str) -> str | None:
     if not m:
         return None
     return text[m.end():].strip()
+
+
+STOP = re.compile(r"^(?:그만|멈춰|멈춰\s*줘|조용|조용히\s*해|됐어|됐다|스톱|stop|중지|그만해|그만해\s*줘|쉿)[\s.!~]*$", re.I)
+
+
+def is_stop(command: str) -> bool:
+    """'고라야 그만' 같은 끊기 명령 (새 대답을 만들지 않고 말하기만 멈춘다)."""
+    return bool(STOP.match((command or "").strip()))
 
 
 def follow_up_command(text: str) -> str | None:

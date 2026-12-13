@@ -636,3 +636,25 @@ def test_acknowledge_speaks_short_answer_and_voice_mode_reply():
     assert parts["player"].played and states[-1] is VoiceState.IDLE
     turn = vm.speak_reply("볼륨 20으로 해줘", mode="voice")
     assert turn.reply is not None and parts["assistant"].calls[-1] == ("볼륨 20으로 해줘", "voice")
+
+
+def test_barge_in_hears_wake_word_even_while_busy():
+    import numpy as _np
+    clip = AudioClip(_np.full(16000, 0.1, "float32"), 16000)
+    vm, _, _ = manager(stt=FakeSTT("구라야 그만"))
+    vm._busy.acquire()                                     # 고라가 대답(말하기) 중
+    try:
+        assert vm.hear(clip) is None                       # 평소 듣기는 쉼
+        assert vm.hear(clip, barge_in=True).command == "그만"
+        vm.stt.text = "오늘 날씨 좋다"                       # 끼어들기는 호출어가 있어야만 (이어 말하기 X)
+        assert vm.hear(clip, follow_up=True, barge_in=True) is None
+    finally:
+        vm._busy.release()
+
+
+def test_stop_words():
+    from voice.wake import is_stop
+    for t in ["그만", "멈춰", "조용히 해", "됐어.", "스톱", "그만해 줘"]:
+        assert is_stop(t), t
+    for t in ["그만 듣고 싶은 노래 틀어줘", "볼륨 20", ""]:
+        assert not is_stop(t), t

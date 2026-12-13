@@ -98,12 +98,20 @@ def make_specs(allow: Allowlist, ops: ProcessOps | None = None, *, launch_wait_s
     def open_application(args) -> ToolResult:
         app = allow.apps[args.name]
         before = ops.pids(app.process_names)
+        windows_before = ops.window_count(before)
         try:
             ops.launch(app)
         except OSError as e:
             return ToolResult(False, True, f"{app.display}을(를) 실행하지 못했어요 ({type(e).__name__}).")
-        # 새 프로세스의 창이 실제로 보여야 확인 완료 (프로세스만 생기고 창이 아직 없을 수 있음)
-        if _wait(lambda: ops.window_count(ops.pids(app.process_names) - before) > 0, launch_wait_s):
+
+        # 확인: 새 프로세스의 창이 보이거나, 같은 프로그램의 창 수가 늘었으면 열린 것.
+        # 크롬·엣지처럼 이미 켜져 있으면 새 프로세스는 기존 프로세스에 '새 창'을 맡기고 끝나서
+        # 새 창이 기존 프로세스에 생긴다 (실측: 창은 떴는데 '확인하지 못했어요'로 보고되던 원인).
+        def opened() -> bool:
+            now = ops.pids(app.process_names)
+            return ops.window_count(now - before) > 0 or ops.window_count(now) > windows_before
+
+        if _wait(opened, launch_wait_s):
             return ToolResult(True, True, f"{app.display}을(를) 열었어요.", {"app": app.key})
         if ops.pids(app.process_names) - before:
             return ToolResult(True, False, f"{app.display}을(를) 실행했지만 창이 뜬 것은 확인하지 못했어요.",

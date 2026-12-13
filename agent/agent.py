@@ -15,7 +15,7 @@ from typing import Callable
 from agent.schemas import Outcome, ToolOutcome
 from agent.tool_registry import ToolRegistry
 from agent.tool_router import ToolRouter
-from llm.ollama_client import ChatMessage, ChatResult
+from llm.ollama_client import ChatMessage, ChatResult, ToolCall
 
 log = logging.getLogger(__name__)
 
@@ -36,7 +36,15 @@ def _call_key(name: str, args) -> str:
 
 class Agent:
     def __init__(self, client, registry: ToolRegistry, router: ToolRouter, *, max_rounds: int = 4,
-                 max_invalid_retries: int = 1) -> None:
+                 max_invalid_retries: int = 1,
+                 intent_fallback: Callable[[str], tuple[str, dict] | None] | None = None) -> None:
+        """intent_fallback(사용자 문장) → (도구, 인자) | None.
+
+        모델이 첫 응답에서 도구를 고르지 않았을 때만 쓰는 보조 규칙 (예: '○○ 틀어줘' → 음악 도구).
+        규칙이 맞는 문장이면 첫 응답 글자를 바로 보여 주지 않고 모아 두었다가, 모델이 도구를 안 고르면 버린다.
+        보조 규칙의 호출도 똑같이 ToolRouter(검증·권한·승인)를 거친다.
+        """
+        self.intent_fallback = intent_fallback
         self.client = client
         self.registry = registry
         self.router = router
@@ -51,12 +59,30 @@ class Agent:
         seen: set[str] = set()
         invalid = 0
         tools = self.registry.ollama_tools() or None
+        fallback = None
+        if self.intent_fallback is not None and tools:
+            user_text = next((m.content for m in reversed(msgs) if m.role == "user"), "")
+            try:
+                fallback = self.intent_fallback(user_text)
+            except Exception:  # noqa: BLE001 - 보조 규칙 오류가 대화를 막지 않게
+                log.exception("보조 규칙 오류")
+            if fallback is not None and fallback[0] not in self.registry.names():
+                fallback = None
         rounds = 0
         while True:
             rounds += 1
             use_tools = tools if rounds <= self.max_rounds else None  # 한도 초과 → 설명만
-            result = self.client.chat(msgs, on_token=on_token, on_thinking=on_thinking, cancel=cancel,
-                                      tools=use_tools)
+            held: list[str] | None = [] if (rounds == 1 and fallback is not None) else None
+            result = self.client.chat(msgs, on_token=held.append if held is not None else on_token,
+                                      on_thinking=on_thinking, cancel=cancel, tools=use_tools)
+            if held is not None:
+                if not result.cancelled and not result.tool_calls:
+                    log.info("모델이 도구를 고르지 않아 보조 규칙으로 %s 호출", fallback[0])
+                    result.tool_calls = [ToolCall(fallback[0], dict(fallback[1]))]
+                    result.text = ""
+                elif on_token is not None:
+                    for t in held:
+                        on_token(t)
             if result.cancelled or not result.tool_calls or use_tools is None:
                 if result.tool_calls and use_tools is None:
                     log.warning("도구 없이 요청했는데 tool_calls가 왔습니다 — 무시")

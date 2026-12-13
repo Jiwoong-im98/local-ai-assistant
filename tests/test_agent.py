@@ -528,3 +528,49 @@ def test_real_denied_delete_is_not_executed_and_not_claimed(db):
     assert "삭제했" not in r.text.replace(" ", "")
     if any(o.outcome is Outcome.DENIED for o in a.last_tool_outcomes):
         assert "취소" in r.text
+
+
+def test_intent_fallback_calls_tool_when_model_does_not():
+    """'○○ 틀어줘'에 모델이 되묻기만 하면, 보조 규칙이 도구를 부르고 되묻는 글은 보이지 않는다."""
+    from agent.agent import Agent
+    from llm.ollama_client import ChatResult
+    reg, calls = ToolRegistry(), []
+    reg.register(ToolSpec("open_youtube_music", "음악", MusicArgsForTest, RiskLevel.LOW,
+                          lambda a: calls.append(a.query) or ToolResult(True, False, "열었어요")))
+    replies = iter([ChatResult("어떤 곡인지 알려주시겠어요?"), ChatResult("재생 화면을 열었어요.")])
+
+    class Client:
+        def chat(self, msgs, on_token=None, **kw):
+            r = next(replies)
+            on_token and on_token(r.text)
+            return r
+    router = ToolRouter(reg, PermissionManager(lambda r: True, timeout_s=1), None)
+    shown = []
+    agent = Agent(Client(), reg, router, intent_fallback=lambda t: ("open_youtube_music", {"query": "꿈"}))
+    res = agent.run([ChatMessage("user", "꿈 틀어줘")], on_token=shown.append)
+    assert calls == ["꿈"] and shown == ["재생 화면을 열었어요."]
+    assert res.result.text == "재생 화면을 열었어요." and res.outcomes[0].tool_name == "open_youtube_music"
+
+
+def test_intent_fallback_not_used_when_model_picks_a_tool():
+    from agent.agent import Agent
+    from llm.ollama_client import ChatResult, ToolCall
+    reg, calls = ToolRegistry(), []
+    reg.register(ToolSpec("open_youtube_music", "음악", MusicArgsForTest, RiskLevel.LOW,
+                          lambda a: calls.append(a.query) or ToolResult(True, False, "열었어요")))
+    replies = iter([ChatResult("", tool_calls=[ToolCall("open_youtube_music", {"query": "모델이 고른 곡"})]),
+                    ChatResult("열었어요.")])
+
+    class Client:
+        def chat(self, msgs, on_token=None, **kw):
+            r = next(replies)
+            on_token and r.text and on_token(r.text)
+            return r
+    router = ToolRouter(reg, PermissionManager(lambda r: True, timeout_s=1), None)
+    agent = Agent(Client(), reg, router, intent_fallback=lambda t: ("open_youtube_music", {"query": "규칙"}))
+    agent.run([ChatMessage("user", "곡 틀어줘")])
+    assert calls == ["모델이 고른 곡"]
+
+
+class MusicArgsForTest(ToolArgs):
+    query: str = ""

@@ -225,6 +225,35 @@ def test_open_application_already_running_is_unverified(env):
     assert router.execute("open_application", {"name": "notepad"}).outcome is Outcome.UNVERIFIED
 
 
+class BrowserLikeOps(FakeOps):
+    """크롬처럼: 이미 켜져 있으면 새 창이 기존 프로세스에 생기고, 새 프로세스(렌더러)는 창이 없다."""
+
+    def __init__(self, opens_window=True):
+        super().__init__(running={5: "notepad.exe"})
+        self.win = {5: 1}
+        self.opens_window = opens_window
+
+    def launch(self, app):
+        self.launched.append(app.key)
+        self.running[777] = app.process_names[0]     # 창 없는 보조 프로세스
+        if self.opens_window:
+            self.win[5] += 1
+
+    def window_count(self, pids):
+        return sum(self.win.get(p, 0) for p in pids)
+
+
+def test_open_application_new_window_in_running_browser_is_verified(env):
+    from tools import system
+    spec = next(s for s in system.make_specs(env[0], BrowserLikeOps(), launch_wait_s=0.3)
+                if s.name == "open_application")
+    r = spec.handler(spec.args_model(name="notepad"))
+    assert r.ok and r.verified and "열었어요" in r.message
+    r = next(s for s in system.make_specs(env[0], BrowserLikeOps(opens_window=False), launch_wait_s=0.3)
+             if s.name == "open_application").handler(spec.args_model(name="notepad"))
+    assert r.ok and not r.verified                   # 창 수가 그대로면 여전히 확인 못 함
+
+
 def test_open_application_no_process_is_failure(env):
     ops = FakeOps(spawn=False)
     from tools import system
@@ -528,7 +557,7 @@ def test_youtube_search_handles_broken_page_and_genre():
     assert ys.pick([], "x") is None
     cands = ys.parse_results(_yt_html([("AAAAAAAAAAA", "재즈 노래방", "x", "3:00", False),
                                        ("BBBBBBBBBBB", "카페 재즈 모음", "y", "2:00:00", False)]))
-    assert ys.pick(cands, "재즈").video_id == "BBBBBBBBBBB"     # 점수 낮아도 노래방이 아닌 첫 결과
+    assert ys.pick(cands, "재즈") is None      # 원곡으로 볼 만한 게 없으면 검색 화면
 
 
 def test_open_youtube_music_plays_found_song_or_falls_back():
@@ -546,3 +575,32 @@ def test_open_youtube_music_plays_found_song_or_falls_back():
         spec = {s.name: s for s in browser.make_specs(lambda u: opened.append(u) or True, finder)}["open_youtube_music"]
         r = spec.handler(spec.args_model(query="아이유"))
         assert r.ok and "/search?q=" in opened[-1] and "검색 화면" in r.message
+
+
+def test_music_intent_rule_for_play_requests():
+    from tools.youtube_search import music_intent, music_query
+    assert music_intent("꿈꾸던 어른이 되었나요 틀어줘") == ("open_youtube_music", {"query": "꿈꾸던 어른이 되었나요"})
+    assert music_intent("포스트맨 신촌을 못가 들려줘")[1] == {"query": "포스트맨 신촌을 못가"}
+    assert music_intent("일단 크롬 유튜브 뮤직을 틀고 꿈꾸던 어른이 되었나요 검색을 해서 틀어")[1]["query"] == "꿈꾸던 어른이 되었나요"
+    assert music_intent("구라야 포스트맨 틀어줘")[1]["query"] == "포스트맨"
+    assert music_intent("노래 하나 틀어줘")[1]["query"] == ""
+    assert music_intent("아무노래 틀어줘")[1]["query"] == "아무노래"
+    for text in ["에어컨 틀어줘", "다시 재생해줘", "유튜브 틀어줘", "다음 곡 틀어줘", "영화 틀어줘", "메모장 열어줘", ""]:
+        assert music_intent(text) is None, text
+    assert music_query("유튜브 뮤직 아이유 밤편지") == "아이유 밤편지"
+
+
+def test_youtube_pick_refuses_unrelated_top_result():
+    from tools import youtube_search as ys
+    cands = ys.parse_results(_yt_html([("AAAAAAAAAAA", "LOVE ME BAEK S1 Full Episodes", "파비타카", "45:10", False),
+                                       ("BBBBBBBBBBB", "브이로그", "누군가", "12:00", False)]))
+    assert ys.pick(cands, "아인가주") is None        # 엉뚱한 영상은 틀지 않고 검색 화면으로
+
+
+def test_youtube_music_tool_cleans_model_query():
+    from tools import browser
+    seen, opened = [], []
+    spec = {s.name: s for s in browser.make_specs(lambda u: opened.append(u) or True,
+                                                   lambda q: seen.append(q))}["open_youtube_music"]
+    spec.handler(spec.args_model(query="유튜브 뮤직 꿈꾸던 어른이 되었나요"))
+    assert seen == ["꿈꾸던 어른이 되었나요"]

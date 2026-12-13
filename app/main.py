@@ -538,7 +538,8 @@ def build_assistant(cfg: Config, approver: "Callable[[ApprovalRequest], bool] | 
         router = ToolRouter(registry, PermissionManager(approver, timeout_s=cfg.approval_timeout_s),
                             TaskHistoryRepository(db),
                             conversation_id=lambda: holder["a"].current_conversation_id if "a" in holder else None)
-        agent = Agent(client, registry, router, max_rounds=cfg.agent_max_rounds)
+        from tools.youtube_search import music_intent
+        agent = Agent(client, registry, router, max_rounds=cfg.agent_max_rounds, intent_fallback=music_intent)
     assistant = Assistant(client, repo, max_turns=cfg.history_max_turns, num_ctx=cfg.llm_num_ctx, agent=agent,
                           memory=memory, settings=settings, tool_permissions=ToolPermissionRepository(db))
     if agent is not None:

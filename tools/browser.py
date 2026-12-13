@@ -13,7 +13,7 @@ from urllib.parse import quote_plus, urlsplit
 from pydantic import Field, field_validator
 
 from agent.schemas import RiskLevel, ToolArgs, ToolResult, ToolSpec
-from tools.youtube_search import VIDEO_ID
+from tools.youtube_search import VIDEO_ID, music_query
 
 log = logging.getLogger(__name__)
 
@@ -58,12 +58,13 @@ def make_specs(opener: Callable[[str], bool] | None = None, song_finder: Callabl
         return _open(a.url, f"{urlsplit(a.url).netloc}을(를)")
 
     def open_youtube_music(a: MusicArgs) -> ToolResult:
-        if not a.query:
+        query = music_query(a.query)        # 모델이 '유튜브 뮤직 …', '고라야 …'를 그대로 넣는 경우 정리
+        if not query:
             return _open(YTM, "YouTube Music을")
         song = None
         if song_finder is not None:
             try:
-                song = song_finder(a.query)
+                song = song_finder(query)
             except Exception as e:  # noqa: BLE001 - 인터넷·페이지 구조 문제 → 검색 화면으로
                 log.info("곡 찾기 실패 → 검색 화면 (%s)", type(e).__name__)
         vid = getattr(song, "video_id", "")
@@ -73,7 +74,7 @@ def make_specs(opener: Callable[[str], bool] | None = None, song_finder: Callabl
                 r.message += " 보통 바로 재생돼요. 안 나오면 재생 버튼을 눌러 주세요."
                 r.data = {**(r.data or {}), "title": song.title, "channel": song.channel}
             return r
-        r = _open(f"{YTM}/search?q={quote_plus(a.query)}", f"YouTube Music에서 '{a.query}' 검색 결과를")
+        r = _open(f"{YTM}/search?q={quote_plus(query)}", f"YouTube Music에서 '{query}' 검색 결과를")
         if r.ok:
             r.message += " 곡을 바로 찾지 못해서 검색 화면을 열었어요. 원하는 곡을 눌러 주세요."
         return r

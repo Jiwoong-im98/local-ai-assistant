@@ -63,6 +63,10 @@ class MainWindow(QMainWindow):
         self._wake_turn = False
         self._follow_until = 0.0           # 이 시각까지는 호출어 없이도 받음 (대답 직후)
         self._wake_mute_until = 0.0        # 고라 목소리 끝자락을 듣지 않도록 잠깐 쉼
+        # 대답 중 끼어들기: '고라야 …'로 불리면 지금 대답을 끊고 이어서 처리, F9는 끊고 바로 녹음
+        self._pending_hit = None
+        self._ptt_held = False
+        self._record_after_cancel = False
         self._pending_dialogs: list[ApprovalDialog] = []
         self.setWindowTitle(f"{NAME} · AI 음성 비서")
         self.setWindowIcon(app_icon())
@@ -296,6 +300,14 @@ class MainWindow(QMainWindow):
         self.refresh_tasks()
         self.refresh_memories()   # 대화 중 '기억해'로 저장됐을 수 있음
         self.chat.focus_input()
+        # 끼어들기로 끊긴 턴이면 이어서 처리
+        if self._record_after_cancel:
+            self._record_after_cancel = False
+            if self._ptt_held:
+                self.start_recording()
+        elif self._pending_hit is not None:
+            hit, self._pending_hit = self._pending_hit, None
+            QTimer.singleShot(0, lambda: self._on_wake_hit(hit))
 
     @staticmethod
     def _unpack(result):
@@ -336,7 +348,14 @@ class MainWindow(QMainWindow):
             self.voice_w.set_state("대기")
 
     def start_recording(self) -> None:
-        if self.voice is None or self.recording or self.bridge.busy or self._mic_testing:
+        self._ptt_held = True
+        if self.voice is None or self.recording or self._mic_testing:
+            return
+        if self.bridge.busy:
+            # 대답 중에 F9 → 지금 대답을 끊고, 끝나는 즉시 녹음 시작 (계속 누르고 있으면)
+            self._record_after_cancel = True
+            self._pending_hit = None
+            self.cancel()
             return
         self.character.wake()
         try:
@@ -355,7 +374,9 @@ class MainWindow(QMainWindow):
             self.voice_w.set_level(getattr(self.voice.recorder, "level", 0.0))
 
     def stop_recording(self) -> None:
+        self._ptt_held = False
         if not self.recording:
+            self._record_after_cancel = False
             return
         self.recording = False
         self._level_timer.stop()
@@ -426,16 +447,25 @@ class MainWindow(QMainWindow):
         self.voice_w.set_wake("")
 
     def _wake_paused(self) -> bool:
-        """듣기 스레드에서 부른다. 고라가 처리·말하는 중이거나 F9·마이크 테스트 중이면 듣지 않는다."""
+        """듣기 스레드에서 부른다. F9 녹음·마이크 테스트·'네?' 대답 중이면 듣지 않는다.
+
+        고라가 처리·말하는 중에는 듣되, 호출어로 시작하는 말만 받는다 (끼어들기, _wake_heard).
+        """
+        # 말 끝난 뒤 잠깐 쉬기는 호출어 없이 받는 이어 말하기용. 처리 중 끼어들기는 호출어가 필수라 쉬지 않는다
+        return (self.recording or self._mic_testing or self._acking
+                or (time.monotonic() < self._wake_mute_until and not self._wake_busy()))
+
+    def _wake_busy(self) -> bool:
         state = getattr(getattr(self.voice, "state", None), "value", "대기")
-        return (self.bridge.busy or self.recording or self._mic_testing or self._acking
-                or state != "대기" or time.monotonic() < self._wake_mute_until)
+        return self.bridge.busy or state != "대기"
 
     def _wake_heard(self, clip) -> None:
         """듣기 스레드: 잘라 온 말을 인식해서 호출어면 메인 스레드로 알린다."""
         if self.voice is None or self._wake_paused():
             return
-        hit = self.voice.hear(clip, follow_up=time.monotonic() < self._follow_until)
+        barge = self._wake_busy()
+        hit = self.voice.hear(clip, follow_up=not barge and time.monotonic() < self._follow_until,
+                              barge_in=barge)
         if hit is not None:
             try:
                 self.bridge.wake_hit.emit(hit)
@@ -443,7 +473,17 @@ class MainWindow(QMainWindow):
                 pass
 
     def _on_wake_hit(self, hit) -> None:
-        if self.voice is None or self.bridge.busy or self.recording or self._acking:
+        from voice.wake import is_stop
+        if self.voice is None or self.recording or self._acking:
+            return
+        if self.bridge.busy:
+            # 대답 중에 불림 → 지금 대답을 끊고, 끝나면 새 명령 처리 ('그만'이면 끊기만)
+            self._pending_hit = None if is_stop(hit.command) else hit
+            self._record_after_cancel = False
+            self.cancel()
+            return
+        if is_stop(hit.command):
+            self.voice.stop_speaking()
             return
         self._follow_until = 0.0
         self.character.wake()

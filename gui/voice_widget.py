@@ -19,7 +19,7 @@ class VoiceWidget(QWidget):
         self.button.setObjectName("ptt")
         self.button.setMinimumHeight(44)
         self.button.setMinimumWidth(190)
-        self.button.setToolTip("누르고 있는 동안 녹음하고, 떼면 인식해서 답합니다")
+        self.button.setToolTip("누르고 있는 동안 녹음하고, 떼면 인식해서 답합니다. 고라가 대답하는 중에 누르면 끊고 바로 들어요")
         self.state_label = QLabel()
         self.device_label = QLabel()
         self.device_label.setFont(T.font("hud", 11, spacing=1))

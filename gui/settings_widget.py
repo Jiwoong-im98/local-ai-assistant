@@ -60,7 +60,8 @@ class SettingsWidget(QWidget):
         f2.addRow("사용 중인 마이크", self.mic_label)
         self.wake = QCheckBox("'고라야'로 부르기 (F9 없이 말로 부르기)")
         self.wake.setToolTip("마이크를 계속 열어 두고 '고라야'로 시작하는 말에만 반응해요. 녹음은 저장하지 않아요.")
-        self.wake_hint = QLabel("켜면 마이크가 계속 듣고 있어요. 녹음은 저장되지 않고 이 PC 안에서만 처리돼요. "
+        self.wake_hint = QLabel("켜면 마이크가 계속 듣고 있어요. 고라가 대답하는 중에도 '고라야 …'로 끊고 새로 "
+                                "말할 수 있어요('고라야 그만'은 멈추기만). 녹음은 저장되지 않고 이 PC 안에서만 처리돼요. "
                                 "블루투스 헤드셋 마이크는 켜 두는 동안 통화 음질로 바뀌니, 노트북 마이크나 "
                                 "동글 연결을 권해요.")
         self.wake_hint.setWordWrap(True)

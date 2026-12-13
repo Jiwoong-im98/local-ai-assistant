@@ -515,10 +515,10 @@ class WakeFakeVoice(FakeVoice):
         self.replies = []
         self.recorder.device = None
 
-    def hear(self, clip, follow_up=False):
+    def hear(self, clip, follow_up=False, barge_in=False):
         from voice.voice_manager import WakeHit
         from voice.wake import follow_up_command, strip_wake
-        cmd = follow_up_command(self.heard_text) if follow_up else strip_wake(self.heard_text)
+        cmd = follow_up_command(self.heard_text) if (follow_up and not barge_in) else strip_wake(self.heard_text)
         return None if cmd is None else WakeHit(cmd, Transcript(self.heard_text, 1.0, 10, "fake"))
 
     def acknowledge(self, text="네?"):
@@ -625,3 +625,50 @@ def test_wake_word_restored_on_restart_and_paused_while_recording(make):
     assert listener.paused()
     win2.stop_recording()
     assert wait_until(lambda: not win2.bridge.busy, 5)
+
+
+class SlowVoice(WakeFakeVoice):
+    """대답(말하기)이 cancel될 때까지 이어지는 가짜 음성."""
+
+    def speak_reply(self, text, *, on_token=None, cancel=None, mode="text"):
+        self.replies.append((text, mode))
+        self.state = type("S", (), {"value": "말하는 중"})()
+        cancel.wait(5)
+        self.state = type("S", (), {"value": "대기"})()
+        r = ChatResult("", cancelled=True)
+        return type("Turn", (), {"reply": r, "error": None, "timings": {}})()
+
+
+def test_barge_in_with_wake_word_and_f9(make):
+    win, a, _ = make(FakeLLM(), voice_factory=lambda: SlowVoice(None))
+    win.voice.assistant = a
+    FakeListener.made.clear()
+    win._wake_factory = FakeListener
+    assert wait_until(lambda: win._voice_ready, 5)
+    win.settings.wake.setChecked(True)
+    listener, voice = win.wake_listener, win.voice
+
+    listener.say(voice, "고라야 긴 얘기 해줘")
+    assert wait_until(lambda: win.bridge.busy and voice.state.value == "말하는 중", 5)
+    assert not listener.paused()                        # 대답 중에도 듣는다 (호출어만)
+    listener.say(voice, "오늘 날씨 좋다")                 # 호출어 없는 말은 끼어들지 않음
+    QApplication.processEvents()
+    assert win.bridge.busy
+    listener.say(voice, "고라야 볼륨 20으로 해줘")         # 끼어들기 → 끊고 새 명령
+    assert wait_until(lambda: [t for t, _ in voice.replies][-1:] == ["볼륨 20으로 해줘"], 5)
+    assert wait_until(lambda: voice.state.value == "말하는 중", 5)
+    listener.say(voice, "고라야 그만")                     # 끊기만, 새 대답 없음
+    assert wait_until(lambda: not win.bridge.busy, 5)
+    QApplication.processEvents()
+    assert len(voice.replies) == 2
+
+    # F9: 대답 중에 누르면 끊고, 끝나는 즉시 녹음 시작
+    win.voice.process = lambda clip, **kw: type("T", (), {"reply": None, "error": None, "timings": {}})()
+    win._wake_mute_until = 0                              # 대답 직후 0.4초 쉬는 시간은 넘긴 것으로
+    listener.say(voice, "고라야 또 긴 얘기")
+    assert wait_until(lambda: win.bridge.busy, 5)
+    win.start_recording()
+    assert wait_until(lambda: win.recording, 5) and voice.recording
+    win.stop_recording()
+    assert wait_until(lambda: not win.bridge.busy, 5)
+    win.settings.wake.setChecked(False)

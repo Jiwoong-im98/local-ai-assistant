@@ -58,6 +58,7 @@ SETTING_KEYS: dict[str, Callable[[str], Any]] = {
     "tts_for_text": _bool,
     "window_geometry": _geometry,   # QMainWindow.saveGeometry() base64
     "mic_device": _mic,             # 설정 탭에서 고른 마이크 (빈 값 = 기본 장치)
+    "wake_word": _bool,             # "고라야"로 부르기 (계속 듣기, 기본 꺼짐)
 }
 
 

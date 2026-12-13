@@ -357,3 +357,13 @@ def test_mic_device_setting_saved_and_validated(db):
     for bad in ("a\nb", "x" * 201):
         with pytest.raises(ValueError):
             s.set("mic_device", bad)
+
+
+def test_wake_word_setting_defaults_off_and_round_trips(db):
+    from database.settings import SettingsRepository
+    s = SettingsRepository(db)
+    assert s.get("wake_word", False) is False
+    s.set("wake_word", True)
+    assert s.get("wake_word") is True
+    s.set("wake_word", False)
+    assert s.get("wake_word") is False

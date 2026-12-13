@@ -66,6 +66,8 @@ class Bridge(QObject):
     approval_requested = Signal(object)  # PendingApproval
     status = Signal(str)                 # 상태 표시줄 문구
     job_done = Signal(object, object, object)  # (tag, 결과, 예외) — 기타 백그라운드 작업
+    wake_hit = Signal(object)            # voice.voice_manager.WakeHit — "고라야"로 불림
+    wake_silent = Signal()               # 호출어 대기 중인 마이크에서 소리가 전혀 안 들어옴
     _turn_done = Signal(object, object)  # 내부: 워커 → 메인 스레드
 
     def __init__(self) -> None:

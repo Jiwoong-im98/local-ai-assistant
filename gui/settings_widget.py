@@ -19,6 +19,7 @@ class SettingsWidget(QWidget):
     tool_changed = Signal(str, bool, bool)   # (도구, 사용, 항상 승인)
     mic_selected = Signal(str)               # 장치 이름, "" = Windows 기본
     mic_test_requested = Signal()
+    wake_toggled = Signal(bool)              # "고라야"로 부르기 켜기/끄기 (바로 적용·저장)
 
     def __init__(self) -> None:
         super().__init__()
@@ -57,6 +58,15 @@ class SettingsWidget(QWidget):
         f2.addRow("마이크 선택", mic_row)
         f2.addRow("", self.mic_result)
         f2.addRow("사용 중인 마이크", self.mic_label)
+        self.wake = QCheckBox("'고라야'로 부르기 (F9 없이 말로 부르기)")
+        self.wake.setToolTip("마이크를 계속 열어 두고 '고라야'로 시작하는 말에만 반응해요. 녹음은 저장하지 않아요.")
+        self.wake_hint = QLabel("켜면 마이크가 계속 듣고 있어요. 녹음은 저장되지 않고 이 PC 안에서만 처리돼요. "
+                                "블루투스 헤드셋 마이크는 켜 두는 동안 통화 음질로 바뀌니, 노트북 마이크나 "
+                                "동글 연결을 권해요.")
+        self.wake_hint.setWordWrap(True)
+        self.wake_hint.setProperty("muted", True)
+        f2.addRow("호출어", self.wake)
+        f2.addRow("", self.wake_hint)
 
         safety = QGroupBox("권한·허용 범위 (안전을 위해 화면에서는 바꿀 수 없어요. 바꾸려면 .env)")
         f3 = QFormLayout(safety)
@@ -90,7 +100,7 @@ class SettingsWidget(QWidget):
         lay.addWidget(self.notice)
         lay.addWidget(tools)
         lay.addWidget(safety)
-        note = QLabel("※ 모델·음색·소리로 읽기와 도구별 제한은 저장되어 다시 켜도 유지돼요.")
+        note = QLabel("※ 모델·음색·소리로 읽기·마이크·호출어와 도구별 제한은 저장되어 다시 켜도 유지돼요.")
         note.setProperty("muted", True)
         note.setWordWrap(True)
         lay.addWidget(note)
@@ -106,6 +116,7 @@ class SettingsWidget(QWidget):
         self._loading_mics = False
         self.mic.currentIndexChanged.connect(self._mic_changed)
         self.mic_test_btn.clicked.connect(self.mic_test_requested.emit)
+        self.wake.toggled.connect(self.wake_toggled.emit)
 
     def set_mics(self, names: list[str], current: str) -> None:
         """입력 장치 목록. current: 저장된 이름 ("" = 기본)."""
@@ -118,6 +129,12 @@ class SettingsWidget(QWidget):
         self.mic.addItems(items)
         self.mic.setCurrentText(current or DEFAULT_MIC)
         self._loading_mics = False
+
+    def set_wake(self, on: bool) -> None:
+        """신호 없이 체크 상태만 맞춘다 (저장값 복원·실패 시 되돌리기)."""
+        self.wake.blockSignals(True)
+        self.wake.setChecked(on)
+        self.wake.blockSignals(False)
 
     def selected_mic(self) -> str:
         text = self.mic.currentText()

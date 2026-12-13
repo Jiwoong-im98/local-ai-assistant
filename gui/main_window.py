@@ -7,6 +7,7 @@ HUD 화면 (화면정의서 v0.3): 위 헤더(시계·시스템 계기) / 왼쪽
 from __future__ import annotations
 
 import logging
+import time
 from typing import Callable
 
 from PySide6.QtCore import QByteArray, Qt, QTimer
@@ -53,6 +54,15 @@ class MainWindow(QMainWindow):
         self.tts_for_text = bool(self.saved.get("tts_for_text", getattr(cfg, "tts_for_text", False)))
         self.tts_voice = self.saved.get("tts_voice", getattr(cfg, "tts_voice", "F1"))
         self.recording = False
+        # 호출어 대기 모드 ("고라야")
+        self.wake_on = bool(self.saved.get("wake_word", False))
+        self.wake_listener = None
+        self._wake_factory = None          # 테스트에서 가짜 WakeListener를 넣는다
+        self._voice_ready = False
+        self._acking = False
+        self._wake_turn = False
+        self._follow_until = 0.0           # 이 시각까지는 호출어 없이도 받음 (대답 직후)
+        self._wake_mute_until = 0.0        # 고라 목소리 끝자락을 듣지 않도록 잠깐 쉼
         self._pending_dialogs: list[ApprovalDialog] = []
         self.setWindowTitle(f"{NAME} · AI 음성 비서")
         self.setWindowIcon(app_icon())
@@ -151,6 +161,8 @@ class MainWindow(QMainWindow):
         b.voice_state.connect(self._on_voice_state)
         b.approval_requested.connect(self._on_approval)
         b.job_done.connect(self._on_job)
+        b.wake_hit.connect(self._on_wake_hit)
+        b.wake_silent.connect(self._on_wake_silent)
         self.assistant.tool_listeners.append(b.tool_outcome.emit)  # 음성 턴의 Tool 결과도 받음
 
         self.chat.send_requested.connect(self.send_text)
@@ -166,6 +178,9 @@ class MainWindow(QMainWindow):
         self.settings.tool_changed.connect(self.change_tool)
         self.settings.mic_selected.connect(self.change_mic)
         self.settings.mic_test_requested.connect(self.test_mic)
+        self.settings.wake_toggled.connect(self.toggle_wake)
+        self._wake_ui_timer = QTimer(self)
+        self._wake_ui_timer.timeout.connect(self._update_wake_label)
         self._mic_testing = False
         self._level_timer = QTimer(self)        # 녹음 중 입력 크기 막대
         self._level_timer.timeout.connect(self._show_level)
@@ -175,6 +190,7 @@ class MainWindow(QMainWindow):
 
         # ---- 초기 상태
         self.settings.set_values(voice=self.tts_voice, tts_for_text=self.tts_for_text)
+        self.settings.set_wake(self.wake_on)
         geometry = self.saved.get("window_geometry")
         if geometry:
             self.restoreGeometry(QByteArray.fromBase64(geometry.encode()))
@@ -192,7 +208,8 @@ class MainWindow(QMainWindow):
         self.refresh_tools()
         self.load_models()
         self._init_voice(preload_voice)
-        self.chat.view.add(f"안녕하세요, 저는 {NAME}예요! 글로 써도 되고, 🎙 버튼(또는 F9)을 누른 채 말해도 돼요.", "info")
+        self.chat.view.add(f"안녕하세요, 저는 {NAME}예요! 글로 써도 되고, 🎙 버튼(또는 F9)을 누른 채 말해도 돼요."
+                           + (" '고라야'라고 불러도 돼요." if self.wake_on else ""), "info")
         self.chat.focus_input()
 
     # ------------------------------------------------------------------ 상태
@@ -243,6 +260,12 @@ class MainWindow(QMainWindow):
 
     def _on_turn_finished(self, result, err) -> None:
         self._set_busy(False)
+        now = time.monotonic()
+        self._wake_mute_until = now + 0.4
+        if self._wake_turn:
+            self._wake_turn = False
+            self._follow_until = now + self.FOLLOW_UP_S
+            self._update_wake_label()
         self.set_current_task(None)
         if err is not None:
             self.chat.end_reply()
@@ -358,6 +381,102 @@ class MainWindow(QMainWindow):
         elif not self.bridge.busy:
             self.character.set_state("대기")
 
+    # ------------------------------------------------------------------ 호출어 ("고라야")
+
+    FOLLOW_UP_S = 8.0
+
+    def toggle_wake(self, on: bool) -> None:
+        self.wake_on = on
+        self.saved["wake_word"] = on
+        self._save_settings({"wake_word": on})
+        if not on:
+            self.stop_wake()
+            self.settings.show_mic_result("'고라야' 부르기를 껐어요. 마이크를 더 이상 듣지 않아요.", "ok")
+        elif self._voice_ready:
+            if self.start_wake():
+                self.settings.show_mic_result("'고라야' 하고 불러 보세요. (예: 고라야, 볼륨 20으로 해 줘)", "ok")
+        else:
+            self.settings.show_mic_result("음성 준비가 끝나면 '고라야' 대기를 시작해요.", "warn")
+
+    def start_wake(self) -> bool:
+        if self.voice is None or self.wake_listener is not None:
+            return self.wake_listener is not None
+        from voice.wake import WakeListener
+        factory = self._wake_factory or WakeListener
+        try:
+            listener = factory(self._wake_heard, device=getattr(self.voice.recorder, "device", None),
+                               paused=self._wake_paused, on_silent=self.bridge.wake_silent.emit)
+            listener.start()
+        except AssistantError as e:
+            self._show_error(e)
+            self.wake_on = False
+            self.settings.set_wake(False)
+            return False
+        self.wake_listener = listener
+        self._wake_ui_timer.start(250)
+        self._update_wake_label()
+        return True
+
+    def stop_wake(self) -> None:
+        listener, self.wake_listener = self.wake_listener, None
+        if listener is not None:
+            listener.stop()
+        self._wake_ui_timer.stop()
+        self._follow_until = 0.0
+        self.voice_w.set_wake("")
+
+    def _wake_paused(self) -> bool:
+        """듣기 스레드에서 부른다. 고라가 처리·말하는 중이거나 F9·마이크 테스트 중이면 듣지 않는다."""
+        state = getattr(getattr(self.voice, "state", None), "value", "대기")
+        return (self.bridge.busy or self.recording or self._mic_testing or self._acking
+                or state != "대기" or time.monotonic() < self._wake_mute_until)
+
+    def _wake_heard(self, clip) -> None:
+        """듣기 스레드: 잘라 온 말을 인식해서 호출어면 메인 스레드로 알린다."""
+        if self.voice is None or self._wake_paused():
+            return
+        hit = self.voice.hear(clip, follow_up=time.monotonic() < self._follow_until)
+        if hit is not None:
+            try:
+                self.bridge.wake_hit.emit(hit)
+            except RuntimeError:     # 창이 닫히는 중
+                pass
+
+    def _on_wake_hit(self, hit) -> None:
+        if self.voice is None or self.bridge.busy or self.recording or self._acking:
+            return
+        self._follow_until = 0.0
+        self.character.wake()
+        if not hit.command:
+            self._acking = True
+            self.ai_state.setText("부름 받음")
+            self.character.set_state("녹음 중", "네? 말씀하세요.")
+            self.bridge.run_job("wake_ack", self.voice.acknowledge)
+            return
+        cmd = hit.command
+        self.chat.view.add("🎙 " + cmd, "user")
+        self.chat.begin_reply()
+        self._set_busy(True)
+        self.set_ai_state("생각 중…")
+        b = self.bridge
+        self._wake_turn = True
+        if not b.run_turn(lambda c: self.voice.speak_reply(cmd, on_token=b.token.emit, cancel=c, mode="voice")):
+            self._wake_turn = False
+            self._set_busy(False)
+
+    def _on_wake_silent(self) -> None:
+        mic = self.settings.mic_label.text()
+        msg = (f"'고라야' 대기 중인데 마이크({mic})에서 소리가 전혀 들어오지 않아요. "
+               "설정 탭에서 다른 마이크를 골라 주세요.")
+        self.chat.view.add("⚠ " + msg, "error")
+        self.statusBar().showMessage(msg, 8000)
+
+    def _update_wake_label(self) -> None:
+        if self.wake_listener is None:
+            self.voice_w.set_wake("")
+        else:
+            self.voice_w.set_wake("follow" if time.monotonic() < self._follow_until else "listen")
+
     # ------------------------------------------------------------------ 승인
 
     def _on_approval(self, pending: PendingApproval) -> None:
@@ -390,6 +509,9 @@ class MainWindow(QMainWindow):
             stt, tts = info.get("stt", "?"), info.get("tts", "?")
             ok = not str(stt).startswith("실패")
             self.voice_w.set_available(ok, str(stt))
+            self._voice_ready = ok
+            if ok and self.wake_on:
+                self.start_wake()
             if ok:
                 self.voice_w.set_state("대기")
                 if not self.bridge.busy:
@@ -415,6 +537,14 @@ class MainWindow(QMainWindow):
                 self.settings.show_mic_result(*mic_verdict(*result))
         elif tag == "voice_change" and err is not None:
             self._show_error(err)
+        elif tag == "wake_ack":
+            self._acking = False
+            now = time.monotonic()
+            self._wake_mute_until = now + 0.4
+            self._follow_until = now + self.FOLLOW_UP_S
+            self._update_wake_label()
+            if not self.bridge.busy:
+                self.character.set_state("대기")
 
     # ------------------------------------------------------------------ 마이크 (고르기·테스트)
 
@@ -441,6 +571,9 @@ class MainWindow(QMainWindow):
             return
         self.saved["mic_device"] = name
         self._save_settings({"mic_device": name})
+        if self.wake_listener is not None:     # 호출어 대기도 새 마이크로
+            self.stop_wake()
+            self.start_wake()
         self.settings.mic_label.setText(label)
         self.voice_w.set_devices(label)
         self.readout.set("mic", label)
@@ -634,6 +767,7 @@ class MainWindow(QMainWindow):
 
     def closeEvent(self, e: QCloseEvent) -> None:  # noqa: N802
         self._save_settings({"window_geometry": bytes(self.saveGeometry().toBase64()).decode()})
+        self.stop_wake()
         self.bridge.request_cancel()
         if self.voice is not None:
             self.voice.stop_speaking()

@@ -35,12 +35,16 @@ class VoiceWidget(QWidget):
         self.meter.setStyleSheet(f"QProgressBar {{ background:{T.PANEL_2}; border:1px solid {T.LINE}; border-radius:2px; }}"
                                  f"QProgressBar::chunk {{ background:{T.CYAN}; }}")
         self.meter.setVisible(False)
+        self.wake_label = QLabel("")         # 호출어 대기 중 표시 (마이크가 열려 있다는 것을 항상 보이게)
+        self.wake_label.setFont(T.font("hud", 11, bold=True, spacing=1))
+        self.wake_label.setVisible(False)
         lay = QHBoxLayout(self)
         lay.setContentsMargins(4, 6, 4, 2)
         lay.setSpacing(14)
         lay.addWidget(self.button)
         lay.addWidget(self.state_label)
         lay.addWidget(self.meter)
+        lay.addWidget(self.wake_label)
         lay.addStretch(1)
         lay.addWidget(self.device_label)
         self.button.pressed.connect(self.ptt_pressed.emit)
@@ -65,6 +69,14 @@ class VoiceWidget(QWidget):
 
     def set_level(self, rms: float) -> None:
         self.meter.setValue(self.level_percent(rms))
+
+    def set_wake(self, mode: str) -> None:
+        """mode: "" 꺼짐 / "listen" '고라야' 대기 / "follow" 호출어 없이 이어 말하기 받는 중."""
+        text = {"listen": "◎ '고라야' 듣는 중", "follow": "◉ 이어서 말씀하세요"}.get(mode, "")
+        color = T.GREEN if mode == "follow" else T.CYAN
+        self.wake_label.setText(text)
+        self.wake_label.setStyleSheet(f"color:{color};")
+        self.wake_label.setVisible(bool(text))
 
     def set_devices(self, text: str) -> None:
         self.device_label.setText(f"MIC  {text}" if text else "")

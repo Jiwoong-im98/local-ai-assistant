@@ -502,3 +502,126 @@ def test_task_history_filters(make):
     tw.filter.setCurrentText("전체")
     tw.tool_filter.setCurrentText("get_volume")
     assert [r.outcome for r in tw.visible_records()] == ["success"]
+
+
+# ------------------------------------------------------------------ 호출어 ("고라야")
+
+class WakeFakeVoice(FakeVoice):
+    def __init__(self, assistant):
+        super().__init__(assistant)
+        self.state = type("S", (), {"value": "대기"})()
+        self.heard_text = ""
+        self.acks = 0
+        self.replies = []
+        self.recorder.device = None
+
+    def hear(self, clip, follow_up=False):
+        from voice.voice_manager import WakeHit
+        from voice.wake import follow_up_command, strip_wake
+        cmd = follow_up_command(self.heard_text) if follow_up else strip_wake(self.heard_text)
+        return None if cmd is None else WakeHit(cmd, Transcript(self.heard_text, 1.0, 10, "fake"))
+
+    def acknowledge(self, text="네?"):
+        self.acks += 1
+
+    def speak_reply(self, text, *, on_token=None, cancel=None, mode="text"):
+        self.replies.append((text, mode))
+        r = self.assistant.send_text(text, on_token=on_token, cancel=cancel, input_mode=mode)
+        return type("Turn", (), {"reply": r, "error": None, "timings": {}})()
+
+
+class FakeListener:
+    made = []
+
+    def __init__(self, on_utterance, *, device=None, paused=None, on_silent=None):
+        self.on_utterance, self.paused, self.on_silent = on_utterance, paused, on_silent
+        self.running = False
+        FakeListener.made.append(self)
+
+    def start(self):
+        self.running = True
+
+    def stop(self):
+        self.running = False
+
+    def say(self, voice, text):
+        """듣기 스레드에서 말이 잘려 들어온 것처럼."""
+        import threading as _th
+        voice.heard_text = text
+        t = _th.Thread(target=self.on_utterance, args=(AudioClip(np.zeros(16000, np.float32), 16000),))
+        t.start()
+        t.join()
+
+
+def test_wake_word_mode_calls_gora_without_f9(make):
+    win, a, _ = make(FakeLLM(), voice_factory=lambda: WakeFakeVoice(None))
+    win.voice.assistant = a
+    FakeListener.made.clear()
+    win._wake_factory = FakeListener
+    assert wait_until(lambda: win._voice_ready, 5)
+    assert win.wake_listener is None and not win.voice_w.wake_label.isVisible()   # 기본은 꺼짐
+    win.settings.wake.setChecked(True)
+    listener = win.wake_listener
+    assert listener is FakeListener.made[-1] and listener.running
+    assert a.settings.get("wake_word") is True
+    QApplication.processEvents()
+    assert "고라야" in win.voice_w.wake_label.text()
+    voice = win.voice
+
+    # 1) 호출어가 없는 말은 무시
+    listener.say(voice, "오늘 날씨 좋다")
+    QApplication.processEvents()
+    assert win.chat.view.texts("user") == [] and not win.bridge.busy
+
+    # 2) "고라야 + 명령" → 바로 실행 (음성 모드), 처리 중에는 듣기 쉼
+    listener.say(voice, "고라야 볼륨 20으로 해줘")
+    assert wait_until(lambda: win.chat.view.texts("user") == ["🎙 볼륨 20으로 해줘"], 5)
+    assert wait_until(lambda: not win.bridge.busy, 5)
+    assert voice.replies[-1] == ("볼륨 20으로 해줘", "voice")
+    assert a.conversation.messages[0].input_mode == "voice"
+    # 3) 대답 직후에는 호출어 없이 이어 말하기
+    QApplication.processEvents()
+    assert win._follow_until > time.monotonic() and "이어서" in win.voice_w.wake_label.text()
+    assert listener.paused()          # 고라 목소리 끝자락은 잠깐 듣지 않음
+    win._wake_mute_until = 0
+    listener.say(voice, "다음 곡 틀어줘")
+    assert wait_until(lambda: win.chat.view.texts("user")[-1:] == ["🎙 다음 곡 틀어줘"], 5)
+    assert wait_until(lambda: not win.bridge.busy, 5)
+
+    # 4) 이어 말하기 시간이 지나면 다시 호출어가 필요, "고라야"만 부르면 "네?"
+    win._follow_until = win._wake_mute_until = 0
+    listener.say(voice, "다음 곡 틀어줘")
+    QApplication.processEvents()
+    assert len(win.chat.view.texts("user")) == 2
+    listener.say(voice, "고라야")
+    assert wait_until(lambda: voice.acks == 1 and not win._acking, 5)
+    assert win._follow_until > time.monotonic()
+
+    # 5) 무음 마이크 경고, 끄면 듣기 중단·저장
+    win.bridge.wake_silent.emit()
+    QApplication.processEvents()
+    assert any("소리가 전혀" in t for t in win.chat.view.texts("error"))
+    win.settings.wake.setChecked(False)
+    assert win.wake_listener is None and not listener.running
+    assert a.settings.get("wake_word") is False
+    QApplication.processEvents()
+    assert not win.voice_w.wake_label.isVisible()
+
+
+def test_wake_word_restored_on_restart_and_paused_while_recording(make):
+    win, a, _ = make(FakeLLM(), voice_factory=lambda: WakeFakeVoice(None))
+    a.settings.set("wake_word", True)
+    win2, a2, _ = make(FakeLLM(), voice_factory=lambda: WakeFakeVoice(None), db_name="g.db")
+    # 같은 DB를 다시 열면 저장된 켜짐 상태로 시작 (음성 준비가 끝나면 듣기 시작)
+    assert win2.wake_on and win2.settings.wake.isChecked()
+    win.close()
+    win2.voice.assistant = a2
+    FakeListener.made.clear()
+    win2._wake_factory = FakeListener
+    assert wait_until(lambda: win2.wake_listener is not None, 5)
+    listener = win2.wake_listener
+    assert not listener.paused()
+    win2.start_recording()           # F9 녹음 중에는 듣지 않음
+    assert listener.paused()
+    win2.stop_recording()
+    assert wait_until(lambda: not win2.bridge.busy, 5)

@@ -570,7 +570,8 @@ def build_assistant(cfg: Config, approver: "Callable[[ApprovalRequest], bool] | 
             return permissions.request("read_screen_text", RiskLevel.MEDIUM, summary).approved
 
         registry = build_default_registry(Allowlist.default(extra), level, timers=timers,
-                                          weather_city=cfg.weather_city, ocr_review=ocr_review)
+                                          weather_city=cfg.weather_city, ocr_review=ocr_review,
+                                          documents=documents)
         for spec in memory.tool_specs():  # remember — 권한 단계 검사를 똑같이 거친다
             if allowed(spec.name, level):
                 registry.register(spec)

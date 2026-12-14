@@ -59,7 +59,8 @@ def search(allow: Allowlist, root_alias: str, query: str, limit: int) -> tuple[l
     return found, truncated
 
 
-def make_specs(allow: Allowlist) -> list[ToolSpec]:
+def make_specs(allow: Allowlist, content_hint: bool = False) -> list[ToolSpec]:
+    """content_hint: 내 문서 검색(search_documents)이 있으면, 이름으로 못 찾았을 때 그쪽을 알려 준다."""
     roots = tuple(allow.root_names())
     if not roots:
         return []
@@ -82,7 +83,8 @@ def make_specs(allow: Allowlist) -> list[ToolSpec]:
         found, truncated = search(allow, a.root, a.query, a.limit)
         where = ROOT_KO.get(a.root, a.root)
         if not found:
-            return ToolResult(True, True, f"{where}에서 '{a.query}'이(가) 들어간 파일을 찾지 못했어요.",
+            hint = (" 파일 이름만 찾았어요. 주제·내용으로 찾으려면 search_documents를 쓰세요." if content_hint else "")
+            return ToolResult(True, True, f"{where}에서 '{a.query}'이(가) 들어간 파일을 찾지 못했어요.{hint}",
                               {"count": 0, "results": []})
         shown = [allow.display(p) for p in found]
         more = " (일부만 표시)" if truncated else ""

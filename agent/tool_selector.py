@@ -36,6 +36,9 @@ GROUPS: dict[str, tuple[set[str], re.Pattern]] = {
              re.compile(r"클립\s*보드|복사|붙여|화면|모니터|스크린|써\s*있|쓰여\s*있|적혀\s*있")),
     "app": ({"open_application", "close_application"},
             re.compile(r"열어|켜|실행|닫아|꺼|종료|띄워|프로그램|앱|메모장|크롬|엣지|계산기|탐색기|그림판|워드|엑셀")),
+    "docs": ({"search_documents", "search_files"},
+             re.compile(r"문서|자료|메모(?!장)|노트|보고서|계획서|기획서|이력서|자기\s*소개서|회의록|요구\s*사항|명세서|매뉴얼|"
+                        r"정리해\s*(?:둔|놓은)|적어\s*(?:둔|놓은)|써\s*(?:둔|놓은)|작성한|내가\s*쓴|\.docx|\.hwp|\.md|\.txt|PDF", re.I)),
     "files": ({"search_files", "copy_file", "move_file"},
               re.compile(r"파일|폴더|문서|다운로드|바탕\s*화면|옮겨|이동|찾아|어디\s*있")),
 }

@@ -142,3 +142,46 @@ def test_only_first_chunks_get_vectors_but_keyword_finds_rest(tmp_path, monkeypa
     assert s["embedded"] == 1 and repo.vector_count("fake") == 1 and repo.counts()[1] >= 4
     assert "와이파이" in idx.search("와이파이 암호")[0].text           # 벡터 없는 뒤쪽 조각도 키워드로
     assert idx.search("돈 비용")[0].text.startswith("예산")             # 앞 조각은 의미로
+
+
+# ------------------------------------------------------------------ search_documents 도구 (04)
+
+def test_search_documents_tool(docs):
+    from tools.doc_search import DocSearchArgs, display_path, make_specs
+    root, idx = docs
+    (root / "contact.md").write_text("예산 담당 연락처 010-1234-5678", encoding="utf-8")
+    idx.refresh()
+    assert make_specs(None) == []
+    spec = make_specs(idx)[0]
+    r = spec.handler(DocSearchArgs(query="예산 비용"))
+    assert r.ok and r.verified and "내 문서 검색 결과" in r.message
+    assert "010-1234-5678" not in r.message and "[전화번호]" in r.message and "개인정보 1개는 가렸어요" in r.message
+    assert display_path(str(root / "sub" / "plan.docx"), [root]) == str(Path("문서") / "sub" / "plan.docx")
+    none = spec.handler(DocSearchArgs(query="양자역학 강의"))
+    assert none.ok and "찾지 못했어요" in none.message
+
+
+def test_search_documents_policy_and_routing():
+    from agent.tool_selector import select_tools
+    from security.policy import PermissionLevel, allowed
+    from tools.intents import assistant_intent
+    assert allowed("search_documents", PermissionLevel.EVERYDAY) and not allowed("search_documents", PermissionLevel.READ_ONLY)
+    assert assistant_intent("내 문서에서 분기 예산 관련 내용 찾아줘") == ("search_documents", {"query": "분기 예산"})
+    assert assistant_intent("다운로드에서 a.txt 찾아줘") is None          # 파일 이름 찾기는 웹 검색이 아님
+    assert "search_documents" in select_tools("자기소개서에 지원 동기 뭐라고 썼지?")
+
+
+@pytest.mark.parametrize("text,query", [
+    ("요구사항 정리해 둔 문서 있어?", "요구사항"),
+    ("내가 정리해둔 고라 권한 단계 내용 찾아줘", "고라 권한 단계"),
+    ("회의록 중에 결정된 거 있어?", "회의록 결정된"),
+])
+def test_doc_topic_questions_fall_back_to_document_search(text, query):
+    """실측 (qwen3 4B): 모델이 이름 검색·웹 검색·되묻기로 빠진 문장들."""
+    from tools.intents import assistant_intent
+    assert assistant_intent(text) == ("search_documents", {"query": query})
+
+
+def test_file_location_question_is_not_document_search():
+    from tools.intents import assistant_intent
+    assert assistant_intent("바탕화면에 자기소개서 파일 어디 있어?") is None

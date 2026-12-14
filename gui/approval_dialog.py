@@ -2,7 +2,7 @@
 from __future__ import annotations
 
 from PySide6.QtCore import Qt, QTimer
-from PySide6.QtWidgets import QDialog, QDialogButtonBox, QHBoxLayout, QLabel, QVBoxLayout
+from PySide6.QtWidgets import QDialog, QDialogButtonBox, QHBoxLayout, QLabel, QPlainTextEdit, QVBoxLayout
 
 from gui import theme as T
 from gui.bridge import PendingApproval
@@ -26,7 +26,17 @@ class ApprovalDialog(QDialog):
         title.setWordWrap(True)
         title.setStyleSheet(f"font-size:14px; color:{T.TEXT};")
         title.setTextFormat(Qt.TextFormat.RichText)
-        self.summary = QLabel(req.summary)
+        # 요약이 '한 줄\n\n본문' 이면 본문은 스크롤 상자로 (예: 화면에서 읽은 글을 보내기 전 확인)
+        first, _, body = req.summary.partition("\n\n")
+        self.detail: QPlainTextEdit | None = None
+        if body.strip():
+            self.detail = QPlainTextEdit(body)
+            self.detail.setReadOnly(True)
+            self.detail.setMinimumHeight(140)
+            self.detail.setMaximumHeight(260)
+            self.detail.setStyleSheet(f"font-size:13px; color:{T.TEXT}; background:rgba(0,0,0,0.25);"
+                                      f"border:1px solid #5a4318; border-radius:2px;")
+        self.summary = QLabel(first if body.strip() else req.summary)
         self.summary.setWordWrap(True)
         self.summary.setTextFormat(Qt.TextFormat.PlainText)  # 경로·문자열을 HTML로 해석하지 않음
         self.summary.setStyleSheet(f"font-size:16px; font-weight:bold; padding:12px; background:rgba(255,181,71,0.08);"
@@ -54,6 +64,9 @@ class ApprovalDialog(QDialog):
         text.addWidget(head)
         text.addWidget(title)
         text.addWidget(self.summary)
+        if self.detail is not None:
+            text.addWidget(self.detail)
+            self.setMinimumWidth(620)
         text.addWidget(self.countdown)
         top = QHBoxLayout()
         top.addWidget(face, 0, Qt.AlignmentFlag.AlignTop)

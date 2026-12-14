@@ -765,3 +765,19 @@ def test_timer_fired_shows_in_chat_and_speaks(make):
     assert wait_until(lambda: "⏰ 라면 시간이에요!" in win.chat.view.texts())
     assert wait_until(lambda: spoken == ["라면 시간이에요!"])
     assert "라면" in win.statusBar().currentMessage()
+
+
+def test_approval_dialog_long_text_in_scroll_box(qapp):
+    """'한 줄\\n\\n본문' 요약은 본문을 스크롤 상자로 보여 준다 (화면 글자 보내기 전 확인)."""
+    from gui.approval_dialog import ApprovalDialog
+    from gui.bridge import PendingApproval
+    from security.permission_manager import ApprovalRequest
+    body = "\n".join(f"{i}번째 줄 [이메일]" for i in range(60))
+    dlg = ApprovalDialog(PendingApproval(ApprovalRequest("read_screen_text", RiskLevel.MEDIUM,
+                                                         "화면에서 읽은 글을 보낼까요?\n\n" + body, 30)))
+    assert dlg.summary.text() == "화면에서 읽은 글을 보낼까요?"
+    assert dlg.detail is not None and dlg.detail.toPlainText() == body and dlg.detail.maximumHeight() <= 260
+    short = ApprovalDialog(PendingApproval(ApprovalRequest("copy_file", RiskLevel.MEDIUM, "파일 a를 b로 복사", 30)))
+    assert short.detail is None and short.summary.text() == "파일 a를 b로 복사"
+    for d in (dlg, short):
+        d.reject()

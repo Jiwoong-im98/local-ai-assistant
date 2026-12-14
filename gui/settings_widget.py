@@ -20,6 +20,7 @@ class SettingsWidget(QWidget):
     mic_selected = Signal(str)               # 장치 이름, "" = Windows 기본
     mic_test_requested = Signal()
     wake_toggled = Signal(bool)              # "고라야"로 부르기 켜기/끄기 (바로 적용·저장)
+    window_option = Signal(str, bool)        # ("frameless" | "close_to_tray", 켬) 바로 적용·저장
 
     def __init__(self) -> None:
         super().__init__()
@@ -69,6 +70,16 @@ class SettingsWidget(QWidget):
         f2.addRow("호출어", self.wake)
         f2.addRow("", self.wake_hint)
 
+        window = QGroupBox("창")
+        fw = QFormLayout(window)
+        self.frameless = QCheckBox("HUD 테두리 없는 창 (위쪽 띠를 끌어 옮기고, 가장자리를 끌어 크기 조절)")
+        self.close_to_tray = QCheckBox("✕를 누르면 끄지 않고 트레이(오른쪽 아래 알림 영역)로 숨기기")
+        self.close_to_tray.setToolTip("완전히 끄려면 트레이 아이콘 메뉴의 '종료'를 누르세요")
+        fw.addRow(self.frameless)
+        fw.addRow(self.close_to_tray)
+        self.frameless.toggled.connect(lambda on: self.window_option.emit("frameless", on))
+        self.close_to_tray.toggled.connect(lambda on: self.window_option.emit("close_to_tray", on))
+
         safety = QGroupBox("권한·허용 범위 (안전을 위해 화면에서는 바꿀 수 없어요. 바꾸려면 .env)")
         f3 = QFormLayout(safety)
         self.level_label = QLabel("-")
@@ -97,11 +108,12 @@ class SettingsWidget(QWidget):
         lay = QVBoxLayout(inner)
         lay.addWidget(conv)
         lay.addWidget(voice)
+        lay.addWidget(window)
         lay.addWidget(self.apply_btn)
         lay.addWidget(self.notice)
         lay.addWidget(tools)
         lay.addWidget(safety)
-        note = QLabel("※ 모델·음색·소리로 읽기·마이크·호출어와 도구별 제한은 저장되어 다시 켜도 유지돼요.")
+        note = QLabel("※ 모델·음색·소리로 읽기·마이크·호출어·창 설정과 도구별 제한은 저장되어 다시 켜도 유지돼요.")
         note.setProperty("muted", True)
         note.setWordWrap(True)
         lay.addWidget(note)
@@ -130,6 +142,12 @@ class SettingsWidget(QWidget):
         self.mic.addItems(items)
         self.mic.setCurrentText(current or DEFAULT_MIC)
         self._loading_mics = False
+
+    def set_window_options(self, *, frameless: bool, close_to_tray: bool) -> None:
+        for box, on in ((self.frameless, frameless), (self.close_to_tray, close_to_tray)):
+            box.blockSignals(True)
+            box.setChecked(on)
+            box.blockSignals(False)
 
     def set_wake(self, on: bool) -> None:
         """신호 없이 체크 상태만 맞춘다 (저장값 복원·실패 시 되돌리기)."""

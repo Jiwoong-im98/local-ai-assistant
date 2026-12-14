@@ -10,9 +10,9 @@ import logging
 import time
 from typing import Callable
 
-from PySide6.QtCore import QByteArray, Qt, QTimer
-from PySide6.QtGui import QCloseEvent
-from PySide6.QtWidgets import (QApplication, QHBoxLayout, QInputDialog, QLabel, QListWidget, QListWidgetItem,
+from PySide6.QtCore import QByteArray, QEvent, Qt, QTimer
+from PySide6.QtGui import QAction, QCloseEvent
+from PySide6.QtWidgets import (QApplication, QMenu, QSystemTrayIcon, QHBoxLayout, QInputDialog, QLabel, QListWidget, QListWidgetItem,
                                QMainWindow, QMessageBox, QPushButton, QSplitter, QTabWidget, QVBoxLayout, QWidget)
 
 from gui.approval_dialog import ApprovalDialog
@@ -65,6 +65,12 @@ class MainWindow(QMainWindow):
         self._wake_mute_until = 0.0        # 고라 목소리 끝자락을 듣지 않도록 잠깐 쉼
         # 대답 중 끼어들기: '고라야 …'로 불리면 지금 대답을 끊고 이어서 처리, F9는 끊고 바로 녹음
         self._pending_hit = None
+        # 창 (화면 개편 2차): 테두리 없는 HUD 창, ✕ → 트레이로 숨기기. 둘 다 기본 켜짐, 설정 탭에서 끔
+        self.frameless = bool(self.saved.get("frameless", True))
+        self.close_to_tray = bool(self.saved.get("close_to_tray", True))
+        self.tray: QSystemTrayIcon | None = None
+        self._quitting = False
+        self._tray_hint_shown = False
         self._ptt_held = False
         self._record_after_cancel = False
         self._pending_dialogs: list[ApprovalDialog] = []
@@ -141,7 +147,9 @@ class MainWindow(QMainWindow):
 
         self.header = HudHeader()
         bg = HudBackground()
+        self.bg = bg
         root = QVBoxLayout(bg)
+        self.root_layout = root
         root.setContentsMargins(0, 0, 0, 0)
         root.setSpacing(0)
         root.addWidget(self.header)
@@ -183,6 +191,14 @@ class MainWindow(QMainWindow):
         self.settings.mic_selected.connect(self.change_mic)
         self.settings.mic_test_requested.connect(self.test_mic)
         self.settings.wake_toggled.connect(self.toggle_wake)
+        self.settings.window_option.connect(self.change_window_option)
+        hb = self.header.win_buttons
+        hb.minimize.connect(self.showMinimized)
+        hb.maximize.connect(self.toggle_maximized)
+        hb.close.connect(self.close)
+        self._core_timer = QTimer(self)          # 코어 파형: 지금 소리 크기 (말하기·녹음·듣기)
+        self._core_timer.timeout.connect(self._feed_core_level)
+        self._core_timer.start(50)
         self._wake_ui_timer = QTimer(self)
         self._wake_ui_timer.timeout.connect(self._update_wake_label)
         self._mic_testing = False
@@ -195,6 +211,9 @@ class MainWindow(QMainWindow):
         # ---- 초기 상태
         self.settings.set_values(voice=self.tts_voice, tts_for_text=self.tts_for_text)
         self.settings.set_wake(self.wake_on)
+        self.settings.set_window_options(frameless=self.frameless, close_to_tray=self.close_to_tray)
+        self.apply_frameless(self.frameless)
+        self._init_tray()
         geometry = self.saved.get("window_geometry")
         if geometry:
             self.restoreGeometry(QByteArray.fromBase64(geometry.encode()))
@@ -408,6 +427,10 @@ class MainWindow(QMainWindow):
 
     def toggle_wake(self, on: bool) -> None:
         self.wake_on = on
+        if self.tray is not None:
+            self._tray_wake.blockSignals(True)
+            self._tray_wake.setChecked(on)
+            self._tray_wake.blockSignals(False)
         self.saved["wake_word"] = on
         self._save_settings({"wake_word": on})
         if not on:
@@ -520,6 +543,8 @@ class MainWindow(QMainWindow):
     # ------------------------------------------------------------------ 승인
 
     def _on_approval(self, pending: PendingApproval) -> None:
+        if not self.isVisible():
+            self.show_from_tray()      # 트레이에 숨어 있어도 승인 창은 꼭 보이게
         dlg = ApprovalDialog(pending, self)
         self._pending_dialogs.append(dlg)
         dlg.finished.connect(lambda _r: self._pending_dialogs.remove(dlg) if dlg in self._pending_dialogs else None)
@@ -777,6 +802,89 @@ class MainWindow(QMainWindow):
 
     # ------------------------------------------------------------------ 종료
 
+    # ------------------------------------------------------------------ 창 (테두리 없음·트레이)
+
+    def apply_frameless(self, on: bool) -> None:
+        was_visible = self.isVisible()
+        self.setWindowFlag(Qt.WindowType.FramelessWindowHint, on)
+        self.header.set_frameless(on)
+        self.bg.resizable = on
+        m = HudBackground.EDGE if on else 0      # 가장자리를 비워 두어야 끌어서 크기 조절이 됨
+        self.root_layout.setContentsMargins(m, m, m, m)
+        if was_visible:
+            self.show()                          # 창 속성을 바꾸면 Qt가 창을 숨기므로 다시 보이기
+
+    def toggle_maximized(self) -> None:
+        self.showNormal() if self.isMaximized() else self.showMaximized()
+
+    def changeEvent(self, e) -> None:  # noqa: N802
+        if e.type() == QEvent.Type.WindowStateChange:
+            self.header.win_buttons.set_maximized(self.isMaximized())
+        super().changeEvent(e)
+
+    def change_window_option(self, key: str, on: bool) -> None:
+        self.saved[key] = on
+        self._save_settings({key: on})
+        if key == "frameless":
+            self.frameless = on
+            self.apply_frameless(on)
+        elif key == "close_to_tray":
+            self.close_to_tray = on
+        self.settings.notice.setText(("테두리 없는 창" if key == "frameless" else "✕ → 트레이로 숨기기")
+                                     + f": {'켬' if on else '끔'} (저장됨)")
+
+    def _init_tray(self) -> None:
+        if not QSystemTrayIcon.isSystemTrayAvailable():
+            return
+        tray = QSystemTrayIcon(app_icon(), self)
+        tray.setToolTip(f"{NAME} · AI 음성 비서")
+        menu = QMenu(self)
+        menu.addAction("고라 열기", self.show_from_tray)
+        self._tray_wake = QAction("'고라야'로 부르기", menu)
+        self._tray_wake.setCheckable(True)
+        self._tray_wake.setChecked(self.wake_on)
+        self._tray_wake.toggled.connect(self.settings.wake.setChecked)   # 설정 탭과 같은 경로로 저장·적용
+        menu.addAction(self._tray_wake)
+        menu.addSeparator()
+        menu.addAction("종료", self.quit_app)
+        tray.setContextMenu(menu)
+        tray.activated.connect(self._tray_activated)
+        self._tray_menu = menu
+        tray.show()
+        self.tray = tray
+
+    def _tray_activated(self, reason) -> None:
+        if reason in (QSystemTrayIcon.ActivationReason.Trigger, QSystemTrayIcon.ActivationReason.DoubleClick):
+            if self.isVisible() and not self.isMinimized() and self.isActiveWindow():
+                self.hide()
+            else:
+                self.show_from_tray()
+
+    def show_from_tray(self) -> None:
+        self.showNormal() if self.isMinimized() else self.show()
+        self.raise_()
+        self.activateWindow()
+
+    def quit_app(self) -> None:
+        self._quitting = True
+        self.close()
+        QApplication.quit()
+
+    def _feed_core_level(self) -> None:
+        """코어 파형에 지금 소리 크기를 넣는다: 말하는 중 → 스피커, F9 녹음 → 마이크, 호출어 대기 → 주변 소리(작게)."""
+        if self.voice is None or not self.isVisible():
+            return
+        state = getattr(getattr(self.voice, "state", None), "value", "대기")
+        rms, scale = 0.0, 1.0
+        if self.recording:
+            rms = getattr(self.voice.recorder, "level", 0.0)
+        elif state == "말하는 중":
+            level = getattr(getattr(self.voice, "player", None), "level", None)
+            rms = level() if callable(level) else 0.0
+        elif self.wake_listener is not None:
+            rms, scale = getattr(self.wake_listener, "level", 0.0), 0.6
+        self.character.core.set_level(core_level(float(rms)) * scale)
+
     # F9 누르고 있는 동안 녹음 (창이 활성일 때). 입력창·버튼은 F9를 쓰지 않아 창까지 올라온다.
     # 앱 전체 이벤트 필터는 모든 이벤트마다 Python을 거쳐, HUD 애니메이션과 겹치면 PySide가 드물게 죽었다.
     def keyPressEvent(self, e) -> None:  # noqa: N802
@@ -806,6 +914,19 @@ class MainWindow(QMainWindow):
         self.side_panel.setVisible(w >= self.SIDE_MIN_WIDTH)
 
     def closeEvent(self, e: QCloseEvent) -> None:  # noqa: N802
+        if self.close_to_tray and not self._quitting and self.tray is not None and self.tray.isVisible():
+            # 끄지 않고 트레이로 숨김 ('고라야' 대기·작업은 계속)
+            e.ignore()
+            self.hide()
+            if not self._tray_hint_shown:
+                self._tray_hint_shown = True
+                self.tray.showMessage("고라는 계속 실행 중이에요",
+                                      "트레이 아이콘을 누르면 다시 열려요. 끄려면 아이콘 메뉴의 '종료'를 누르세요.",
+                                      QSystemTrayIcon.MessageIcon.Information, 4000)
+            return
+        if self.tray is not None:
+            self.tray.hide()
+        self._core_timer.stop()
         self._save_settings({"window_geometry": bytes(self.saveGeometry().toBase64()).decode()})
         self.stop_wake()
         self.bridge.request_cancel()
@@ -814,6 +935,15 @@ class MainWindow(QMainWindow):
         for d in list(self._pending_dialogs):
             d.reject()
         super().closeEvent(e)
+
+
+def core_level(rms: float, floor_db: float = -45.0) -> float:
+    """RMS → 코어 파형 크기 0~1. floor_db 이하(주변 잡음)는 0."""
+    import math
+    if rms <= 1e-6:
+        return 0.0
+    db = 20 * math.log10(rms)
+    return max(0.0, min(1.0, (db - floor_db) / (-6.0 - floor_db)))
 
 
 def mic_verdict(rms: float, peak: float) -> tuple[str, str]:

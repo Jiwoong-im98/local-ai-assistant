@@ -672,3 +672,77 @@ def test_barge_in_with_wake_word_and_f9(make):
     win.stop_recording()
     assert wait_until(lambda: not win.bridge.busy, 5)
     win.settings.wake.setChecked(False)
+
+
+# ------------------------------------------------------------------ 화면 개편 2차 (창·트레이·파형)
+
+def test_frameless_window_and_buttons(make):
+    win, a, _ = make(FakeLLM())
+    assert win.frameless and win.windowFlags() & Qt.WindowType.FramelessWindowHint      # 기본 켜짐
+    assert win.header.win_buttons.isVisible() and win.bg.resizable
+    win.header.win_buttons.maximize.emit()
+    assert wait_until(lambda: win.isMaximized(), 3)
+    assert win.header.win_buttons.buttons["maximize"].toolTip() == "이전 크기로"
+    win.header.win_buttons.maximize.emit()
+    assert wait_until(lambda: not win.isMaximized(), 3)
+    win.settings.frameless.setChecked(False)              # 설정에서 끄면 일반 창, 저장
+    assert not (win.windowFlags() & Qt.WindowType.FramelessWindowHint)
+    assert win.isVisible() and not win.header.win_buttons.isVisible() and not win.bg.resizable
+    assert a.settings.get("frameless") is False
+
+
+def test_close_hides_to_tray_and_quit_really_closes(make):
+    win, a, _ = make(FakeLLM())
+
+    class StubTray:
+        def __init__(self):
+            self.visible, self.messages = True, []
+        def isVisible(self):
+            return self.visible
+        def hide(self):
+            self.visible = False
+        def showMessage(self, *a):
+            self.messages.append(a[0])
+    tray = win.tray = StubTray()
+    win.close()                                           # ✕ → 숨기기 (끄지 않음)
+    assert not win.isVisible() and tray.visible and len(tray.messages) == 1
+    win.show_from_tray()
+    assert win.isVisible()
+    win.close()
+    assert len(tray.messages) == 1                        # 안내는 한 번만
+    win.settings.close_to_tray.setChecked(False)
+    assert a.settings.get("close_to_tray") is False
+    win.show_from_tray()
+    win.close()                                           # 끄면 정말 닫힘
+    assert not tray.visible
+
+
+def test_approval_shows_window_hidden_in_tray(make):
+    win, a, calls = make(FakeLLM(script=tool_script()))
+    win.hide()
+    win.send_text("복사해 줘")
+    dlg = wait_dialog(win)
+    assert win.isVisible()
+    dlg.reject()
+    assert wait_until(lambda: not win.bridge.busy, 5)
+
+
+def test_core_level_mapping_and_waveform_feed(make):
+    from gui.main_window import core_level
+    assert core_level(0.0) == 0.0 and core_level(0.003) == 0.0       # -50dB 잡음은 0
+    assert 0.4 < core_level(0.05) < 0.7 and core_level(1.0) == 1.0
+    holder = {}
+    win, a, _ = make(FakeLLM(), voice_factory=lambda: WakeFakeVoice(None))
+    voice = win.voice
+    voice.player = type("P", (), {"level": staticmethod(lambda: 0.3)})()
+    voice.state = type("S", (), {"value": "말하는 중"})()
+    win._feed_core_level()
+    core = win.character.core
+    assert core._target > 0.8
+    for _ in range(10):
+        core._tick()
+    assert core.level > 0.5
+    voice.state = type("S", (), {"value": "대기"})()
+    win._feed_core_level()
+    assert core._target == 0.0
+    core.grab()                                            # 파형 그리기 오류 없음

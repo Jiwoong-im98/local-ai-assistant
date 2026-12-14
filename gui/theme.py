@@ -83,6 +83,10 @@ QPushButton#ptt:disabled {{ border-color:#1c3444; color:#36556a; background:tran
 QPushButton#danger {{ color:{AMBER}; border-color:{AMBER}; }}
 QPushButton#danger:hover {{ background:rgba(255,181,71,0.16); }}
 QPushButton#danger:disabled {{ color:#4a4030; border-color:#2a2418; background:transparent; }}
+QPushButton#winbtn, QPushButton#winbtn_close {{ background:transparent; border:1px solid {LINE};
+               color:{MUTED}; padding:0; font-size:15px; }}
+QPushButton#winbtn:hover {{ color:{CYAN}; border-color:{CYAN}; background:rgba(63,224,255,0.12); }}
+QPushButton#winbtn_close:hover {{ color:#ffffff; border-color:{RED}; background:rgba(255,84,104,0.55); }}
 
 QPlainTextEdit, QTextEdit, QLineEdit {{ background:{PANEL_2}; color:{TEXT}; border:1px solid {LINE};
                border-radius:3px; padding:6px; selection-background-color:{CYAN_DIM}; }}

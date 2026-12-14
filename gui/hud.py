@@ -8,9 +8,10 @@ import logging
 import math
 import time
 
-from PySide6.QtCore import QPointF, QRectF, QSize, Qt, QTimer
+from PySide6.QtCore import QPointF, QRectF, QSize, Qt, QTimer, Signal
 from PySide6.QtGui import QBrush, QPainter, QPainterPath, QPen, QPixmap, QRadialGradient
-from PySide6.QtWidgets import QGridLayout, QHBoxLayout, QLabel, QSizePolicy, QVBoxLayout, QWidget
+from PySide6.QtWidgets import (QGridLayout, QHBoxLayout, QLabel, QPushButton, QSizePolicy, QVBoxLayout,
+                               QWidget)
 
 from gui import theme as T
 
@@ -20,9 +21,57 @@ log = logging.getLogger(__name__)
 # --------------------------------------------------------------------------- 배경
 
 class HudBackground(QWidget):
-    """창 전체 바탕: 짙은 남색 + 흐린 격자 + 위쪽 은은한 빛."""
+    """창 전체 바탕: 짙은 남색 + 흐린 격자 + 위쪽 은은한 빛.
+
+    테두리 없는 창일 때는 가장자리 EDGE 픽셀을 끌어 크기를 바꾼다 (Windows 기본 크기 조절을 그대로 씀).
+    """
 
     GRID = 28
+    EDGE = 6
+
+    def __init__(self) -> None:
+        super().__init__()
+        self.resizable = False
+        self.setMouseTracking(True)
+
+    def edges_at(self, pos) -> Qt.Edge:
+        if not self.resizable or self.window().isMaximized():
+            return Qt.Edge(0)
+        e, x, y, w, h = self.EDGE, pos.x(), pos.y(), self.width(), self.height()
+        edges = Qt.Edge(0)
+        if x < e:
+            edges |= Qt.Edge.LeftEdge
+        elif x >= w - e:
+            edges |= Qt.Edge.RightEdge
+        if y < e:
+            edges |= Qt.Edge.TopEdge
+        elif y >= h - e:
+            edges |= Qt.Edge.BottomEdge
+        return edges
+
+    _CURSOR = {Qt.Edge.LeftEdge: Qt.CursorShape.SizeHorCursor, Qt.Edge.RightEdge: Qt.CursorShape.SizeHorCursor,
+               Qt.Edge.TopEdge: Qt.CursorShape.SizeVerCursor, Qt.Edge.BottomEdge: Qt.CursorShape.SizeVerCursor}
+
+    def mouseMoveEvent(self, e) -> None:  # noqa: N802
+        edges = self.edges_at(e.position().toPoint())
+        if edges in self._CURSOR:
+            self.setCursor(self._CURSOR[edges])
+        elif edges in (Qt.Edge.LeftEdge | Qt.Edge.TopEdge, Qt.Edge.RightEdge | Qt.Edge.BottomEdge):
+            self.setCursor(Qt.CursorShape.SizeFDiagCursor)
+        elif edges:
+            self.setCursor(Qt.CursorShape.SizeBDiagCursor)
+        else:
+            self.unsetCursor()
+        super().mouseMoveEvent(e)
+
+    def mousePressEvent(self, e) -> None:  # noqa: N802
+        edges = self.edges_at(e.position().toPoint())
+        handle = self.window().windowHandle()
+        if edges and e.button() == Qt.MouseButton.LeftButton and handle is not None:
+            handle.startSystemResize(edges)
+            e.accept()
+            return
+        super().mousePressEvent(e)
 
     def paintEvent(self, _e) -> None:  # noqa: N802
         p = QPainter(self)
@@ -123,6 +172,8 @@ class ReactorCore(QWidget):
         self.color = T.CYAN
         self.face: QPixmap | None = None
         self.angle = 0.0
+        self.level = 0.0          # 0~1, 지금 들리는(말하는·듣는) 소리 크기 → 얼굴 둘레 파형
+        self._target = 0.0
         self.t0 = time.monotonic()
         self._timer = QTimer(self)
         self._timer.timeout.connect(self._tick)
@@ -144,11 +195,18 @@ class ReactorCore(QWidget):
         self.color = color
         self.update()
 
+    def set_level(self, level: float) -> None:
+        self._target = max(0.0, min(1.0, float(level)))
+
     def _tick(self) -> None:
         win = self.window()
         if not self.isVisible() or (win is not None and win.isMinimized()):
             return
         self.angle = (self.angle + self.SPEED.get(self.state, 0.5)) % 360
+        k = 0.45 if self._target > self.level else 0.18     # 빨리 오르고 천천히 내려감
+        self.level += (self._target - self.level) * k
+        if self.level < 0.005:
+            self.level = 0.0
         self.update()
 
     def paintEvent(self, _e) -> None:  # noqa: N802
@@ -160,6 +218,9 @@ class ReactorCore(QWidget):
         col = self.color
         t = time.monotonic() - self.t0
         pulse = (math.sin(t * 4.0) + 1) / 2 if self.state in self.PULSE else 0.35
+        lv = self.level
+        if lv > 0:
+            pulse = max(pulse * 0.4, lv)          # 실제 소리가 있으면 맥박 대신 소리 크기로 빛남
 
         # 바깥 빛
         g = QRadialGradient(c, R)
@@ -169,6 +230,22 @@ class ReactorCore(QWidget):
         p.setPen(Qt.PenStyle.NoPen)
         p.setBrush(QBrush(g))
         p.drawEllipse(c, R, R)
+
+        # 얼굴 둘레 파형 (소리 크기) — 고리보다 먼저 그려서 고리가 위에 보이게
+        fr = R * 0.56
+        if lv > 0.01:
+            p.save()
+            p.translate(c)
+            bars, base = 72, fr + 4
+            room = (R - 14) - base
+            for i in range(bars):
+                wave = 0.55 + 0.45 * math.sin(i * 0.7 + t * 9) * math.sin(i * 0.23 - t * 5)
+                length = 3 + room * lv * max(0.2, wave)
+                p.setPen(QPen(T.qcolor(col, int(90 + 150 * lv)), 2.4, Qt.PenStyle.SolidLine,
+                              Qt.PenCapStyle.RoundCap))
+                p.drawLine(QPointF(0, -base), QPointF(0, -(base + length)))
+                p.rotate(360 / bars)
+            p.restore()
 
         def ring(radius, width, alpha, start, span, n=1, gap=0):
             p.setPen(QPen(T.qcolor(col, alpha), width, Qt.PenStyle.SolidLine, Qt.PenCapStyle.FlatCap))
@@ -195,7 +272,6 @@ class ReactorCore(QWidget):
         ring(R - 46, 1, 90, 0, 360)
 
         # 얼굴
-        fr = R * 0.56
         rect = QRectF(c.x() - fr, c.y() - fr, fr * 2, fr * 2)
         p.setPen(Qt.PenStyle.NoPen)
         p.setBrush(T.qcolor(T.BG))
@@ -279,11 +355,41 @@ class Gauge(QWidget):
         lay.addWidget(self.value)
 
 
+class WindowButtons(QWidget):
+    """테두리 없는 창의 최소화·최대화·닫기 버튼 (HUD 모양)."""
+
+    minimize = Signal()
+    maximize = Signal()
+    close = Signal()
+
+    def __init__(self) -> None:
+        super().__init__()
+        lay = QHBoxLayout(self)
+        lay.setContentsMargins(0, 0, 0, 0)
+        lay.setSpacing(2)
+        self.buttons = {}
+        for key, text, tip in (("minimize", "—", "최소화"), ("maximize", "□", "최대화"), ("close", "✕", "닫기")):
+            b = QPushButton(text)
+            b.setObjectName("winbtn_close" if key == "close" else "winbtn")
+            b.setFixedSize(38, 28)
+            b.setToolTip(tip)
+            b.setFocusPolicy(Qt.FocusPolicy.NoFocus)
+            b.clicked.connect(getattr(self, key).emit)
+            lay.addWidget(b)
+            self.buttons[key] = b
+
+    def set_maximized(self, on: bool) -> None:
+        b = self.buttons["maximize"]
+        b.setText("❐" if on else "□")
+        b.setToolTip("이전 크기로" if on else "최대화")
+
+
 class HudHeader(QWidget):
-    """맨 위 띠: 이름·부제 / 시스템 계기 / 시계."""
+    """맨 위 띠: 이름·부제 / 시스템 계기 / 시계 (+ 테두리 없는 창이면 창 버튼, 끌어서 창 이동)."""
 
     def __init__(self, monitor: SystemMonitor | None = None) -> None:
         super().__init__()
+        self.draggable = False
         self.setFixedHeight(64)
         self.monitor = monitor if monitor is not None else SystemMonitor()
         self.logo = QLabel("G.O.R.A")
@@ -325,6 +431,10 @@ class HudHeader(QWidget):
             lay.addWidget(gg)
         lay.addSpacing(18)
         lay.addLayout(clock)
+        self.win_buttons = WindowButtons()
+        self.win_buttons.setVisible(False)
+        lay.addSpacing(10)
+        lay.addWidget(self.win_buttons, 0, Qt.AlignmentFlag.AlignTop)
 
         self.compact = False
         self._clock_timer = QTimer(self)
@@ -339,6 +449,25 @@ class HudHeader(QWidget):
     def minimumSizeHint(self) -> QSize:  # noqa: N802
         """좁은 창에서는 계기 일부를 숨기므로 그 상태 기준의 최소 너비."""
         return QSize(560, 64)
+
+    def set_frameless(self, on: bool) -> None:
+        self.draggable = on
+        self.win_buttons.setVisible(on)
+
+    def mousePressEvent(self, e) -> None:  # noqa: N802
+        handle = self.window().windowHandle()
+        if self.draggable and e.button() == Qt.MouseButton.LeftButton and handle is not None:
+            handle.startSystemMove()        # Windows 기본 이동 (화면 가장자리 스냅 포함)
+            e.accept()
+            return
+        super().mousePressEvent(e)
+
+    def mouseDoubleClickEvent(self, e) -> None:  # noqa: N802
+        if self.draggable and e.button() == Qt.MouseButton.LeftButton:
+            self.win_buttons.maximize.emit()
+            e.accept()
+            return
+        super().mouseDoubleClickEvent(e)
 
     def set_online(self, ok: bool, text: str | None = None) -> None:
         color = T.GREEN if ok else T.RED

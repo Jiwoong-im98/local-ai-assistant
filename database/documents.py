@@ -20,17 +20,17 @@ class DocumentRepository:
     def __init__(self, db: Database) -> None:
         self.db = db
 
-    def files(self) -> dict[str, tuple[float, int, str]]:
-        """path → (mtime, size, status)."""
-        return {r["path"]: (r["mtime"], r["size"], r["status"])
-                for r in self.db.query("SELECT path, mtime, size, status FROM doc_files")}
+    def files(self) -> dict[str, tuple[float, int, str, int]]:
+        """path → (mtime, size, status, 조각 방식 버전)."""
+        return {r["path"]: (r["mtime"], r["size"], r["status"], r["version"])
+                for r in self.db.query("SELECT path, mtime, size, status, version FROM doc_files")}
 
     def replace_file(self, path: str, mtime: float, size: int, status: str,
-                     chunks: list[tuple[str, list[float] | None]], model: str) -> None:
+                     chunks: list[tuple[str, list[float] | None]], model: str, version: int = 1) -> None:
         with self.db.transaction() as c:
             c.execute("DELETE FROM doc_chunks WHERE path = ?", (path,))
-            c.execute("INSERT OR REPLACE INTO doc_files (path, mtime, size, n_chunks, status, indexed_at) "
-                      "VALUES (?, ?, ?, ?, ?, ?)", (path, mtime, size, len(chunks), status, now_iso()))
+            c.execute("INSERT OR REPLACE INTO doc_files (path, mtime, size, n_chunks, status, indexed_at, version) "
+                      "VALUES (?, ?, ?, ?, ?, ?, ?)", (path, mtime, size, len(chunks), status, now_iso(), version))
             c.executemany("INSERT INTO doc_chunks (path, idx, text, model, vector) VALUES (?, ?, ?, ?, ?)",
                           [(path, i, t, model if v is not None else "",
                             array("f", v).tobytes() if v is not None else None)

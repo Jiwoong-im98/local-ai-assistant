@@ -287,3 +287,33 @@ def test_words_strip_particles():
     assert _words("고라 권한 단계는 몇 단계로 나눠 놨었지") == ["고라", "권한", "단계", "나눠", "놨었지"]
     assert _words("자기소개서에 지원 동기") == ["자기소개서", "지원", "동기"]
     assert _words("회의록 중에 결정된 거") == ["회의록", "결정된"]
+
+
+def test_chunks_carry_section_heading():
+    """실측: '**권한 단계**' 아래 표가 다음 조각으로 넘어가 '권한'이 없어져 못 찾음."""
+    from memory.doc_reader import chunk_text
+    text = ("## 4. 보안\n" + "설명 " * 60 + "\n**권한 단계** (.env의 PERMISSION_LEVEL)\n| 단계 | 이름 |\n"
+            + "\n".join(f"| {i} | 이름{i} " + "가" * 60 + " |" for i in range(4)))
+    chunks = chunk_text(text, size=200, overlap=40)
+    assert any(c.startswith("[권한 단계]") and "| 3 | 이름3" in c for c in chunks)
+    assert chunks[0].startswith("## 4. 보안")                      # 제목으로 시작하면 다시 안 붙임
+
+
+def test_chunk_version_change_reindexes(docs, monkeypatch):
+    import memory.doc_index as m
+    root, idx = docs
+    idx.refresh()
+    assert idx.refresh()["indexed"] == 0
+    monkeypatch.setattr(m, "CHUNK_VERSION", 99)
+    assert idx.refresh()["indexed"] == 3                           # 안 바뀐 파일도 다시
+    assert idx.refresh()["indexed"] == 0
+
+
+def test_heading_match_breaks_ties(tmp_path):
+    root = tmp_path / "d"
+    root.mkdir()
+    (root / "a.md").write_text("권한 단계 이야기는 나중에", encoding="utf-8")
+    (root / "b.md").write_text("[권한 단계]\n| 0 | 조회만 |\n| 1 | 일상 제어 |", encoding="utf-8")
+    idx = DocIndex(DocumentRepository(open_database(tmp_path / "t.db")), [root], None)
+    idx.refresh()
+    assert "조회만" in idx.search("권한 단계")[0].text

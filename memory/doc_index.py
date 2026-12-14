@@ -18,7 +18,7 @@ from pathlib import Path
 from typing import Callable
 
 from database.documents import DocumentRepository
-from memory.doc_reader import SkipFile, chunk_text, extract_text, supported_exts
+from memory.doc_reader import CHUNK_VERSION, SkipFile, chunk_text, extract_text, supported_exts
 
 log = logging.getLogger(__name__)
 
@@ -45,8 +45,11 @@ KEYWORD_W = 0.15
 #   파일 이름에 질문 낱말이 있으면 +0.15 ('자기소개서 지원 동기' → 자기소개서 파일), 이웃 낱말 둘이 붙은 그대로 있으면 +0.10
 KW_ONLY_BASE = 0.35
 KW_W = 0.25
-NAME_BONUS = 0.15
+NAME_BONUS = 0.20                # 질문에 파일 이름 낱말 → 그 파일을 말한 것 (TF 가산점에 밀리지 않게)
 PHRASE_BONUS = 0.10
+# 같은 점수를 가르는 것 (실측: 0.7 동점 6개 중 '권한 단계' 표 조각이 파일당 2개 제한에 걸려 빠짐)
+HEAD_BONUS = 0.08                # 조각 제목('[권한 단계]', '## …')에 질문 낱말이 둘 이상 또는 붙은 그대로
+TF_STEP, TF_MAX = 0.01, 0.06     # 질문 낱말이 나온 횟수만큼 조금씩
 
 
 @dataclass(frozen=True)
@@ -144,7 +147,7 @@ class DocIndex:
             gone = [p for p in known if p not in found]
             self.repo.remove(gone)
             todo = [p for p, (m, s) in found.items()
-                    if p not in known or known[p][0] != m or known[p][1] != s]
+                    if p not in known or known[p][0] != m or known[p][1] != s or known[p][3] != CHUNK_VERSION]
             self.progress = (0, len(todo))
             self.phase = "read"
             done = skipped = 0
@@ -172,21 +175,21 @@ class DocIndex:
     def _index_file(self, path: Path, mtime: float, size: int, cancel: threading.Event | None) -> str:
         try:
             if not self.is_allowed(path):
-                self.repo.replace_file(str(path), mtime, size, "skipped", [], self.model)
+                self.repo.replace_file(str(path), mtime, size, "skipped", [], self.model, CHUNK_VERSION)
                 return "skipped"
             text = extract_text(path)
         except SkipFile:
-            self.repo.replace_file(str(path), mtime, size, "skipped", [], self.model)
+            self.repo.replace_file(str(path), mtime, size, "skipped", [], self.model, CHUNK_VERSION)
             return "skipped"
         except Exception as e:  # noqa: BLE001  (깨진 docx 등)
             log.debug("문서 읽기 실패: %s", type(e).__name__)
-            self.repo.replace_file(str(path), mtime, size, "error", [], self.model)
+            self.repo.replace_file(str(path), mtime, size, "error", [], self.model, CHUNK_VERSION)
             return "error"
         pieces = chunk_text(text)[:MAX_CHUNKS_PER_FILE]
         if not pieces:
-            self.repo.replace_file(str(path), mtime, size, "empty", [], self.model)
+            self.repo.replace_file(str(path), mtime, size, "empty", [], self.model, CHUNK_VERSION)
             return "empty"
-        self.repo.replace_file(str(path), mtime, size, "ok", [(c, None) for c in pieces], self.model)
+        self.repo.replace_file(str(path), mtime, size, "ok", [(c, None) for c in pieces], self.model, CHUNK_VERSION)
         return "ok"
 
     def embed_pending(self, cancel: threading.Event | None = None) -> int:
@@ -284,10 +287,13 @@ class DocIndex:
             stem = Path(c.path).stem.lower()
             if any(w in stem for w in words):
                 base += NAME_BONUS
-            if pairs:
-                flat = " ".join(c.text.lower().split())
-                if any(p in flat for p in pairs):
-                    base += PHRASE_BONUS
+            flat = " ".join(c.text.lower().split())
+            if pairs and any(p in flat for p in pairs):
+                base += PHRASE_BONUS
+            first = c.text.lstrip().split("\n", 1)[0].lower()
+            if first.startswith(("[", "#")) and (any(p in first for p in pairs) or sum(w in first for w in words) >= 2):
+                base += HEAD_BONUS
+            base += min(TF_MAX, TF_STEP * sum(flat.count(w) for w in words))
             return base
 
         ranked = sorted(cand.values(), key=lambda x: -score(x))

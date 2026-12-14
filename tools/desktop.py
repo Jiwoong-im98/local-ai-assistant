@@ -35,7 +35,7 @@ def _gpu() -> str | None:
         name = name.decode() if isinstance(name, bytes) else name
         mem = pynvml.nvmlDeviceGetMemoryInfo(h)
         return (f"GPU {name} 사용률 {pynvml.nvmlDeviceGetUtilizationRates(h).gpu}%, "
-                f"VRAM {mem.used / 2**30:.1f}/{mem.total / 2**30:.0f}GB, {pynvml.nvmlDeviceGetTemperature(h, 0)}°C")
+                f"VRAM 전체 {mem.total / 2**30:.0f}GB 중 {mem.used / 2**30:.1f}GB 사용, {pynvml.nvmlDeviceGetTemperature(h, 0)}°C")
     except Exception:  # noqa: BLE001
         return None
 
@@ -44,10 +44,10 @@ def get_system_info(_: NoArgs) -> ToolResult:
     import psutil
     vm = psutil.virtual_memory()
     parts = [f"CPU {psutil.cpu_percent(0.3):.0f}% ({psutil.cpu_count()}스레드)",
-             f"메모리 {vm.used / 2**30:.1f}/{vm.total / 2**30:.0f}GB ({vm.percent:.0f}%)"]
+             f"메모리 전체 {vm.total / 2**30:.0f}GB 중 {vm.used / 2**30:.1f}GB 사용 ({vm.percent:.0f}%)"]   # '14.7/16GB'는 모델이 거꾸로 읽음 (실측)
     try:
         d = psutil.disk_usage("C:\\")
-        parts.append(f"C 드라이브 남은 공간 {d.free / 2**30:.0f}GB / {d.total / 2**30:.0f}GB")
+        parts.append(f"C 드라이브 전체 {d.total / 2**30:.0f}GB 중 {d.free / 2**30:.0f}GB 남음")
     except OSError:
         pass
     gpu = _gpu()

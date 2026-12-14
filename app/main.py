@@ -517,7 +517,15 @@ def build_assistant(cfg: Config, approver: "Callable[[ApprovalRequest], bool] | 
     saved = settings.load()
     if saved.get("llm_model"):  # 지난번에 고른 모델 (FR-50)
         client.model = saved["llm_model"]
-    memory = MemoryManager(MemoryRepository(db))
+    embedder = vectors = None
+    if cfg.memory_embed_model.strip():
+        from database.memory_vectors import MemoryVectorRepository
+        from memory.embedder import OllamaEmbedder
+        embedder = OllamaEmbedder(cfg.ollama_host, cfg.memory_embed_model.strip())
+        vectors = MemoryVectorRepository(db)
+    memory = MemoryManager(MemoryRepository(db), embedder=embedder, vectors=vectors)
+    if embedder is not None:   # 임베딩 모델 올리기·기억 벡터 계산을 미리 (첫 대화가 느려지지 않게)
+        threading.Thread(target=memory.search_engine.warm, name="memory-warm", daemon=True).start()
     agent = None
     if cfg.tools_enabled:
         from agent.agent import Agent

@@ -26,8 +26,8 @@ def repo(tmp_path):
 
 def test_migrate_once_and_idempotent(tmp_path):
     db = Database(tmp_path / "a.db")
-    assert db.migrate() == [1, 2, 3]
-    assert db.schema_version() == 3
+    assert db.migrate() == [1, 2, 3, 4]
+    assert db.schema_version() == 4
     assert db.migrate() == []
     tables = {r[0] for r in db.query("SELECT name FROM sqlite_master WHERE type='table'")}
     assert {"conversations", "messages", "schema_version", "task_history",

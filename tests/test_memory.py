@@ -375,3 +375,102 @@ def test_window_settings_round_trip(db):
     assert s.get("frameless") is None and s.get("close_to_tray") is None   # 저장 전 → 화면에서 기본값(켜짐)
     s.update({"frameless": False, "close_to_tray": False})
     assert s.get("frameless") is False and s.get("close_to_tray") is False
+
+
+# ------------------------------------------------------------------ 의미 기반 검색 (가짜 임베딩)
+
+class ConceptEmbedder:
+    """단어 묶음(개념)마다 한 축. 같은 개념의 말이면 단어가 달라도 벡터가 가깝다."""
+    model = "fake-embed"
+    CONCEPTS = [("음악", "노래", "재즈", "곡"), ("커피", "아메리카노", "라떼"), ("강아지", "반려동물", "콩이")]
+
+    def __init__(self):
+        self.doc_calls = 0
+        self.fail = False
+
+    def _vec(self, text):
+        if self.fail:
+            raise OSError("ollama down")
+        v = [0.0] * (len(self.CONCEPTS) + 1)
+        for i, words in enumerate(self.CONCEPTS):
+            if any(w in text for w in words):
+                v[i] = 1.0
+        if not any(v):
+            v[-1] = 1.0                                  # 어느 개념도 아님
+        return v
+
+    def embed_query(self, text):
+        return self._vec(text)
+
+    def embed_docs(self, texts):
+        self.doc_calls += len(texts)
+        return [self._vec(t) for t in texts]
+
+
+def semantic_setup():
+    from database.memory_vectors import MemoryVectorRepository
+    from memory.long_term_memory import LongTermMemory
+    db = open_database(":memory:")
+    repo = MemoryRepository(db)
+    emb = ConceptEmbedder()
+    clock = [0.0]
+    ltm = LongTermMemory(repo, embedder=emb, vectors=MemoryVectorRepository(db), clock=lambda: clock[0])
+    return db, repo, emb, ltm, clock
+
+
+def test_semantic_search_finds_meaning_without_shared_words():
+    db, repo, emb, ltm, _ = semantic_setup()
+    jazz = repo.add("나는 재즈를 좋아해")
+    repo.add("강아지 이름은 콩이야")
+    found = ltm.search("노래 추천해줘")              # 겹치는 단어 없음
+    assert [s.memory.id for s in found] == [jazz.id] and found[0].similarity > 0.9 and found[0].score == 0
+    assert ltm.last_mode == "semantic"
+    assert ltm.search("볼륨 올려줘") == []           # 상관없는 말은 기준 미달
+
+
+def test_semantic_vectors_cached_recomputed_and_pruned():
+    from database.memory_vectors import MemoryVectorRepository
+    from memory.long_term_memory import LongTermMemory
+    db, repo, emb, ltm, _ = semantic_setup()
+    a = repo.add("아메리카노를 마셔")
+    b = repo.add("강아지 이름은 콩이야")
+    ltm.search("커피")
+    assert emb.doc_calls == 2
+    ltm.search("커피")
+    assert emb.doc_calls == 2                         # 캐시
+    fresh = LongTermMemory(repo, embedder=emb, vectors=MemoryVectorRepository(db))
+    fresh.search("커피")
+    assert emb.doc_calls == 2                         # 다시 켜도 DB에서 읽음
+    repo.update(a.id, "라떼를 마셔")
+    ltm.search("커피")
+    assert emb.doc_calls == 3                         # 내용이 바뀐 것만 다시 계산
+    repo.delete(b.id)
+    ltm.search("커피")
+    assert set(MemoryVectorRepository(db).load("fake-embed")) == {a.id}   # 지운 기억의 벡터도 정리
+
+
+def test_semantic_failure_falls_back_to_keywords_then_retries():
+    db, repo, emb, ltm, clock = semantic_setup()
+    m = repo.add("나는 재즈를 좋아해")
+    emb.fail = True
+    assert [s.memory.id for s in ltm.search("재즈 틀어줘")] == [m.id]   # 키워드로는 찾음
+    assert ltm.last_mode == "keyword"
+    assert ltm.search("노래 추천해줘") == []
+    emb.fail = False
+    assert ltm.search("노래 추천해줘") == []           # 5분 동안은 다시 시도하지 않음
+    clock[0] += 301
+    assert [s.memory.id for s in ltm.search("노래 추천해줘")] == [m.id]
+
+
+def test_keyword_and_meaning_both_count_in_rank():
+    db, repo, emb, ltm, _ = semantic_setup()
+    both = repo.add("재즈 음악 좋아해")
+    only_meaning = repo.add("노래방 가는 거 좋아해")
+    found = ltm.search("재즈 들을래")
+    assert found[0].memory.id == both.id and only_meaning.id in [s.memory.id for s in found]
+
+
+def test_embedder_uses_ipv4_and_cpu():
+    from memory.embedder import OllamaEmbedder
+    e = OllamaEmbedder("http://localhost:11434/")
+    assert e.host == "http://127.0.0.1:11434" and not e.use_gpu

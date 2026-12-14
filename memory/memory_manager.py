@@ -58,9 +58,10 @@ def looks_secret(text: str) -> bool:
 
 
 class MemoryManager:
-    def __init__(self, repo: MemoryRepository, *, top_k: int = 3, max_memories: int = MAX_MEMORIES) -> None:
+    def __init__(self, repo: MemoryRepository, *, top_k: int = 3, max_memories: int = MAX_MEMORIES,
+                 embedder=None, vectors=None) -> None:
         self.repo = repo
-        self.search_engine = LongTermMemory(repo, top_k=top_k)
+        self.search_engine = LongTermMemory(repo, top_k=top_k, embedder=embedder, vectors=vectors)
         self.max_memories = max_memories
         self.current_user_text = ""          # Assistant가 턴마다 넣어 준다 (remember 검사용)
         self.last_used: list[Memory] = []    # 이번 턴 프롬프트에 넣은 기억 (화면 표시용)

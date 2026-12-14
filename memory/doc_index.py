@@ -63,8 +63,19 @@ def _online_only(st: os.stat_result) -> bool:
 def _words(text: str) -> list[str]:
     """질문에서 2글자 이상 낱말 (조사 떼기는 하지 않고, 흔한 요청 말은 뺀다)."""
     stop = {"내", "문서", "문서에서", "파일", "파일에서", "찾아줘", "찾아", "알려줘", "뭐야", "있어", "어디",
-            "관련", "내용", "정리한", "적어둔", "써둔", "메모", "에서", "좀"}
-    return [w for w in re.findall(r"[0-9A-Za-z가-힣]{2,}", text.lower()) if w not in stop]
+            "관련", "내용", "정리한", "적어둔", "써둔", "메모", "에서", "좀", "중에", "중에서"}
+    out = []
+    for w in re.findall(r"[0-9A-Za-z가-힣]{2,}", text.lower()):
+        # 끝 조사 떼기 ('단계는'·'단계로' → '단계'). 실측: 조사가 붙은 채 키워드로 찾아 '단계'가 든 조각을 놓침
+        m = _PARTICLE.match(w)
+        if m and len(m.group(1)) >= 2:
+            w = m.group(1)
+        if w not in stop and w not in out:
+            out.append(w)
+    return out
+
+
+_PARTICLE = re.compile(r"^([가-힣]+?)(?:으로|에서|에게|까지|부터|처럼|이랑|하고|은|는|이|가|을|를|에|의|로|와|과|도|만)$")
 
 
 class DocIndex:

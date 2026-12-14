@@ -90,3 +90,11 @@ def test_agent_sends_only_selected_tools_and_keeps_fallback_tool():
 def test_browser_named_in_music_request_drops_app_tools(text, app):
     names = select_tools(text)
     assert ("open_application" in names) is app
+
+
+def test_doc_questions_do_not_send_filename_search_or_screen_tools():
+    """실측: '회의록 중에 결정된 거 있어?'에 이름 검색을 고름 / '바탕화면'의 '화면'으로 화면 읽기 묶음이 붙음."""
+    assert "search_files" not in select_tools("회의록 중에 결정된 거 있어?")
+    names = select_tools("바탕화면에 자기소개서 파일 어디 있어?")
+    assert "search_files" in names and "read_screen_text" not in names
+    assert "read_screen_text" in select_tools("지금 화면에 뭐라고 써 있어?")

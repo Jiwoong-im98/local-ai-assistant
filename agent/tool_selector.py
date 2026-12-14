@@ -33,10 +33,10 @@ GROUPS: dict[str, tuple[set[str], re.Pattern]] = {
     "timer": ({"set_timer", "set_alarm", "list_timers", "cancel_timer"},
               re.compile(r"타이머|알람|깨워|(?:분|초|시간)\s*(?:뒤|후|있다가)|알려\s*줘|맞춰")),
     "clip": ({"read_clipboard", "copy_to_clipboard", "read_screen_text"},
-             re.compile(r"클립\s*보드|복사|붙여|화면|모니터|스크린|써\s*있|쓰여\s*있|적혀\s*있")),
+             re.compile(r"클립\s*보드|복사|붙여|(?<!바탕)(?<!바탕 )화면|모니터|스크린|써\s*있|쓰여\s*있|적혀\s*있")),
     "app": ({"open_application", "close_application"},
             re.compile(r"열어|켜|실행|닫아|꺼|종료|띄워|프로그램|앱|메모장|크롬|엣지|계산기|탐색기|그림판|워드|엑셀")),
-    "docs": ({"search_documents", "search_files"},
+    "docs": ({"search_documents"},          # 파일 이름 찾기(search_files)는 '파일·폴더' 말이 있을 때만 (files 묶음). 실측: 회의록 질문에 이름 검색을 고름
              re.compile(r"문서|자료|메모(?!장)|노트|보고서|계획서|기획서|이력서|자기\s*소개서|회의록|요구\s*사항|명세서|매뉴얼|"
                         r"정리해\s*(?:둔|놓은)|적어\s*(?:둔|놓은)|써\s*(?:둔|놓은)|작성한|내가\s*쓴|\.docx|\.hwp|\.md|\.txt|PDF", re.I)),
     "files": ({"search_files", "copy_file", "move_file"},

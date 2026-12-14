@@ -73,17 +73,18 @@ def make_specs(index) -> list[ToolSpec]:
         for i, h in enumerate(hits, 1):
             r = redact(" ".join(h.text.split())[:EXCERPT_CHARS])
             hidden += r.total
-            gone = missing_words(a.query, [h.text + " " + Path(h.path).stem])
+            gone = missing_words(a.query, [h.text + " " + h.path])     # 폴더 이름도 ('고라_AI비서_문서\…')
             note = f" ※ 이 발췌에는 {'·'.join(repr(w) for w in gone)}이(가) 없음" if gone else ""
             lines.append(f"{i}. [{display_path(h.path, index.roots)}] {r.text}{note}")
         head = f"내 문서 검색 결과 ({status}):"
         if hidden:
             head += f" 개인정보 {hidden}개는 가렸어요."
-        gone = missing_words(a.query, [h.text + " " + Path(h.path).stem for h in hits])
-        if gone:
+        gone = missing_words(a.query, [h.text + " " + h.path for h in hits])
+        asked = missing_words(a.query, [])          # 핵심 낱말 전체
+        if gone and len(gone) * 2 > len(asked):     # 절반 넘게 없을 때만 '찾지 못했다' (하나만 빠졌다고 다 버리지 않게)
             head += (f"\n주의: {', '.join(repr(w) for w in gone)}이(가) 들어간 부분은 문서에 없었어요. "
                      "아래는 뜻이 가까운 발췌일 뿐이니, 그 내용은 찾지 못했다고 먼저 말하세요.")
-        elif any(missing_words(a.query, [h.text + " " + Path(h.path).stem]) for h in hits):
+        elif any(missing_words(a.query, [h.text + " " + h.path]) for h in hits):
             head += "\n주의: ※ 표시가 붙은 발췌에는 물은 낱말이 없어요. 그 발췌를 물은 내용이라고 답하지 마세요."
         return ToolResult(True, True, head + "\n" + "\n".join(lines),
                           {"files": [display_path(h.path, index.roots) for h in hits]})

@@ -102,6 +102,8 @@ def build(tmp_path, llm, *, timeout_s=5.0, calls=None, voice_factory=None, db_na
                   tool_permissions=ToolPermissionRepository(db))
     a.apply_saved_tool_restrictions()
     router._conversation_id = lambda: a.current_conversation_id
+    from tools.desktop import TimerManager
+    a.timers = TimerManager(start=False)          # 실제 스레드 타이머 없이 fire()로 울림
     bridge = Bridge()
     approver.bridge = bridge
     cfg = type("Cfg", (), {"tts_for_text": False, "tts_voice": "F1"})()
@@ -746,3 +748,20 @@ def test_core_level_mapping_and_waveform_feed(make):
     win._feed_core_level()
     assert core._target == 0.0
     core.grab()                                            # 파형 그리기 오류 없음
+
+
+def test_timer_fired_shows_in_chat_and_speaks(make):
+    """다른 스레드에서 타이머가 울려도 메인 스레드에서 대화창·상태 줄에 보이고, 음성이 있으면 말한다."""
+    import threading
+    from datetime import datetime, timedelta
+
+    spoken = []
+    voice = WakeFakeVoice(None)
+    voice.acknowledge = lambda text="네?": spoken.append(text)
+    win, a, _ = make(FakeLLM(), voice_factory=lambda: voice)
+    voice.assistant = a
+    t = a.timers.add("타이머", "라면", datetime.now() + timedelta(minutes=3))
+    threading.Thread(target=a.timers.fire, args=(t.id,)).start()
+    assert wait_until(lambda: "⏰ 라면 시간이에요!" in win.chat.view.texts())
+    assert wait_until(lambda: spoken == ["라면 시간이에요!"])
+    assert "라면" in win.statusBar().currentMessage()

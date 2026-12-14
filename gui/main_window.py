@@ -176,6 +176,9 @@ class MainWindow(QMainWindow):
         b.wake_hit.connect(self._on_wake_hit)
         b.wake_silent.connect(self._on_wake_silent)
         self.assistant.tool_listeners.append(b.tool_outcome.emit)  # 음성 턴의 Tool 결과도 받음
+        b.timer_fired.connect(self._on_timer_fired)
+        if getattr(self.assistant, "timers", None) is not None:
+            self.assistant.timers.listeners.append(b.timer_fired.emit)
 
         self.chat.send_requested.connect(self.send_text)
         self.chat.cancel_requested.connect(self.cancel)
@@ -865,6 +868,17 @@ class MainWindow(QMainWindow):
         self.raise_()
         self.activateWindow()
 
+    def _on_timer_fired(self, msg: str) -> None:
+        """타이머·알람: 대화창에 표시 + 트레이 알림(창이 숨었거나 다른 창을 보는 중) + 음성이 준비됐으면 말로."""
+        self.chat.view.add(msg, "tool")
+        self.statusBar().showMessage(msg, 15000)
+        QApplication.alert(self, 0)
+        if self.tray is not None and (not self.isVisible() or not self.isActiveWindow()):
+            self.tray.showMessage("고라 알림", msg, QSystemTrayIcon.MessageIcon.Information, 10000)
+        if self.voice is not None and getattr(self.voice, "acknowledge", None) is not None:
+            spoken = msg.lstrip("⏰ ").strip()
+            self.bridge.run_job("timer_say", lambda: self.voice.acknowledge(spoken))
+
     def quit_app(self) -> None:
         self._quitting = True
         self.close()
@@ -926,6 +940,8 @@ class MainWindow(QMainWindow):
             return
         if self.tray is not None:
             self.tray.hide()
+        if getattr(self.assistant, "timers", None) is not None:
+            self.assistant.timers.shutdown()
         self._core_timer.stop()
         self._save_settings({"window_geometry": bytes(self.saveGeometry().toBase64()).decode()})
         self.stop_wake()

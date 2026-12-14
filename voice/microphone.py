@@ -146,6 +146,17 @@ class Player:
     def __init__(self, device: int | str | None = None) -> None:
         self.device = device
         self._stop = threading.Event()
+        self._now: tuple[np.ndarray, int, float] | None = None   # 재생 중인 (소리, 샘플레이트, 시작 시각)
+
+    def level(self) -> float:
+        """지금 재생 중인 부분의 소리 크기 (RMS, 화면 파형용). 재생 중이 아니면 0."""
+        now = self._now
+        if now is None:
+            return 0.0
+        samples, rate, t0 = now
+        pos = int((time.monotonic() - t0) * rate)
+        win = samples[max(0, pos - 512): pos + 512]
+        return float(np.sqrt(np.mean(win * win))) if len(win) else 0.0
 
     def play(self, clip: AudioClip) -> bool:
         """재생한다. 끝까지 재생하면 True, 중간에 멈추면 False."""
@@ -158,16 +169,20 @@ class Player:
         except Exception as e:  # noqa: BLE001
             raise AudioOutputError("스피커로 소리를 낼 수 없어요. 출력 장치를 확인해 주세요.",
                                    f"{type(e).__name__}: {e}") from e
-        deadline = time.monotonic() + clip.duration_s + 2.0
-        while time.monotonic() < deadline:
-            if self._stop.wait(0.02):
-                sd.stop()
-                return False
-            stream = sd.get_stream()
-            if not stream.active:
-                return True
-        sd.stop()
-        return True
+        self._now = (clip.samples, clip.sample_rate, time.monotonic())
+        try:
+            deadline = time.monotonic() + clip.duration_s + 2.0
+            while time.monotonic() < deadline:
+                if self._stop.wait(0.02):
+                    sd.stop()
+                    return False
+                stream = sd.get_stream()
+                if not stream.active:
+                    return True
+            sd.stop()
+            return True
+        finally:
+            self._now = None
 
     def stop(self) -> None:
         self._stop.set()

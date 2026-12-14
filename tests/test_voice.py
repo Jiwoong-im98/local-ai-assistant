@@ -658,3 +658,30 @@ def test_stop_words():
         assert is_stop(t), t
     for t in ["그만 듣고 싶은 노래 틀어줘", "볼륨 20", ""]:
         assert not is_stop(t), t
+
+
+def test_player_level_follows_playback(monkeypatch):
+    import time as _t
+    import numpy as _np
+    from voice import microphone
+
+    class FakeSd:
+        class _S:
+            active = True
+        def play(self, *a, **k):
+            pass
+        def stop(self):
+            pass
+        def get_stream(self):
+            return FakeSd._S
+    monkeypatch.setattr(microphone, "_sd", lambda: FakeSd())
+    pl = microphone.Player()
+    assert pl.level() == 0.0
+    clip = AudioClip(_np.full(16000, 0.5, "float32"), 16000)   # 1초
+    th = threading.Thread(target=pl.play, args=(clip,))
+    th.start()
+    _t.sleep(0.2)
+    assert 0.4 < pl.level() < 0.6
+    pl.stop()
+    th.join(2)
+    assert pl.level() == 0.0

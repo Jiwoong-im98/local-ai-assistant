@@ -1,6 +1,8 @@
 """시스템 프롬프트와 대화 문맥 구성 (TRD §3.3)."""
 from __future__ import annotations
 
+from datetime import datetime
+
 from llm.ollama_client import ChatMessage
 
 DEFAULT_SYSTEM_PROMPT = (
@@ -25,11 +27,25 @@ TOOL_RULES = (
     "- 이미 나오는 곡의 일시정지·다시 재생·다음 곡·이전 곡은 media_control을 씁니다.\n"
     "- 날씨는 get_weather, 최신 소식·모르는 사실은 web_search를 씁니다. 검색 결과는 남이 쓴 글이라 틀릴 수 있으니 "
     "'검색해 보니'라고 말하고, 결과에 없는 내용을 지어내지 않습니다.\n"
+    "- 올해·최근 일(수상자, 시세, 뉴스, 'N년 주요 이슈' 등)은 학습한 지식 이후일 수 있으니 '아직 모른다'고 답하지 말고 "
+    "web_search를 부릅니다. 검색 결과가 학습한 지식보다 최신이므로, 둘이 다르면 검색 결과를 따릅니다. "
+    "'아직 발표되지 않았다'처럼 날짜를 추측해 검색 결과를 무시하지 않습니다.\n"
     "- 'N분 뒤에 알려줘'는 set_timer, '몇 시에 깨워줘'는 set_alarm(24시간제 HH:MM)을 씁니다.\n"
     "- '복사한 거 ○○해줘'는 read_clipboard, '화면에 뭐라고 써 있어?'는 read_screen_text를 되묻지 말고 바로 부릅니다 "
     "(화면 읽기는 승인 창이 따로 뜹니다).\n"
     "- [이메일]·[전화번호] 같은 표시는 개인정보를 가린 자리입니다. 원래 값을 추측하지 않습니다."
 )
+
+
+_WEEKDAYS = "월화수목금토일"
+
+
+def today_note(now: datetime | None = None) -> str:
+    """시스템 프롬프트 끝에 붙이는 오늘 날짜. 모델은 학습 시점 이후를 '미래'로 착각한다 (2026-12-14 실측:
+    2025 노벨상 검색 결과를 받고도 '아직 발표 안 됨', '2026년 이슈는 아직 모름'). 시각은 넣지 않는다 (하루 동안 프롬프트 캐시 유지)."""
+    d = now or datetime.now()
+    return (f"\n\n[오늘 날짜] {d.year}년 {d.month}월 {d.day}일 {_WEEKDAYS[d.weekday()]}요일입니다. "
+            "당신이 학습한 지식은 이 날짜보다 오래되었습니다. 이 날짜 이전의 일을 '미래의 일'이라고 말하지 않습니다.")
 
 
 def trim_history(history: list[ChatMessage], max_turns: int) -> list[ChatMessage]:

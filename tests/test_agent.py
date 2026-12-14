@@ -402,7 +402,7 @@ def test_assistant_with_agent_records_user_tool_trace_and_answer(db):
     assert ctx[2].tool_calls[0].name == "set_volume" and ctx[2].tool_calls[0].arguments == {"level": 30}
     assert '"status": "success"' in ctx[3].content
     assert hist.recent()[0].conversation_id == a.current_conversation_id
-    assert llm.requests[0][0][0].content.endswith(TOOL_RULES)
+    assert TOOL_RULES in llm.requests[0][0][0].content and "[오늘 날짜]" in llm.requests[0][0][0].content
 
 
 def test_assistant_without_agent_has_no_tool_rules(db):

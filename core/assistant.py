@@ -11,7 +11,7 @@ from typing import TYPE_CHECKING, Callable
 from database.repositories import ConversationRepository, ConversationSummary, InputMode, StoredMessage
 from llm.errors import AssistantError
 from llm.ollama_client import ChatResult, OllamaClient
-from llm.prompt_manager import DEFAULT_SYSTEM_PROMPT, TOOL_RULES, build_messages
+from llm.prompt_manager import DEFAULT_SYSTEM_PROMPT, TOOL_RULES, build_messages, today_note
 from memory.conversation import ConversationManager, estimate_tokens
 
 if TYPE_CHECKING:
@@ -49,12 +49,12 @@ class Assistant:
     @property
     def system_prompt(self) -> str:
         if not self.tools_enabled:
-            return self.base_system_prompt
+            return self.base_system_prompt + today_note()
         rules = TOOL_RULES
         if "remember" in self.agent.registry.names():  # type: ignore[union-attr]
             from memory.memory_manager import REMEMBER_RULE
             rules += REMEMBER_RULE
-        return self.base_system_prompt + rules
+        return self.base_system_prompt + rules + today_note()
 
     # ------------------------------------------------------------------ 대화
 

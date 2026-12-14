@@ -30,6 +30,20 @@ _SEARCH_TAIL = re.compile(r"\s*(?:좀\s*)?(?:인터넷|웹|구글|네이버)?(?:
 _SEARCH_LEAD = re.compile(r"(?:인터넷|웹|구글|네이버)(?:에서|으로|로)\s*")
 
 
+# 학습 이후일 수 있는 질문 — 실측: 모델이 검색 없이 "아직 발표 안 됨"이라고 하거나, 검색하지 않고 "검색해 보니"라고 했다
+_RECENT = re.compile(r"(올해|요즘|최근|최신|이번\s*(?:주|달)|오늘\s*(?:뉴스|소식)|시세|주가|환율|"
+                     r"(?:19|20)\d{2}\s*년?\s*(?:주요|이슈|사건|뉴스|소식|수상|우승)|"
+                     r"누가\s*(?:받았|이겼|우승|당선|뽑혔)|수상자|우승팀|당선자)")
+_RECENT_NOT = re.compile(r"(날씨|기온|비\s*와|몇\s*시|시간|타이머|알람|파일|폴더|볼륨|음악|노래|틀어|기억|메모리|배터리|"
+                         r"몇\s*살|나이|요일|며칠|무슨\s*날|(?:^|\s)(?:내|제|나의)\s)")
+_ASK_TAIL = re.compile(r"\s*(?:좀\s*)?(?:말해\s*(?:봐|줘)|알려\s*(?:줘|줄래)|어때|어떻게\s*돼|뭐야|있어)\s*[?？.!]*\s*$")
+
+
+def recent_query(text: str) -> str:
+    t = _ASK_TAIL.sub("", _WAKE.sub("", text or "")).strip(" ?？.!,")
+    return t
+
+
 def search_query(text: str) -> str:
     t = _WAKE.sub("", text or "")
     t = _SEARCH_TAIL.sub("", t)
@@ -58,6 +72,10 @@ def assistant_intent(text: str) -> tuple[str, dict] | None:
         return "read_screen_text", {}
     if _SEARCH_TAIL.search(t) and not re.search(r"(파일|폴더|문서)", t):
         q = search_query(t)
+        if len(q) >= 2:
+            return "web_search", {"query": q}
+    if _RECENT.search(t) and not _RECENT_NOT.search(t):
+        q = recent_query(t)
         if len(q) >= 2:
             return "web_search", {"query": q}
     return None

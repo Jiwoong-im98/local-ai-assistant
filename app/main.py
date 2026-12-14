@@ -550,7 +550,9 @@ def build_assistant(cfg: Config, approver: "Callable[[ApprovalRequest], bool] | 
                             TaskHistoryRepository(db),
                             conversation_id=lambda: holder["a"].current_conversation_id if "a" in holder else None)
         from tools.intents import assistant_intent
-        agent = Agent(client, registry, router, max_rounds=cfg.agent_max_rounds, intent_fallback=assistant_intent)
+        from agent.tool_selector import select_tools
+        agent = Agent(client, registry, router, max_rounds=cfg.agent_max_rounds, intent_fallback=assistant_intent,
+                      tool_selector=select_tools)
     assistant = Assistant(client, repo, max_turns=cfg.history_max_turns, num_ctx=cfg.llm_num_ctx, agent=agent,
                           memory=memory, settings=settings, tool_permissions=ToolPermissionRepository(db))
     assistant.timers = timers if agent is not None else None   # 화면·콘솔이 알림을 받는다 (listeners)

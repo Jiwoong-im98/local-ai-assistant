@@ -37,7 +37,8 @@ def _call_key(name: str, args) -> str:
 class Agent:
     def __init__(self, client, registry: ToolRegistry, router: ToolRouter, *, max_rounds: int = 4,
                  max_invalid_retries: int = 1,
-                 intent_fallback: Callable[[str], tuple[str, dict] | None] | None = None) -> None:
+                 intent_fallback: Callable[[str], tuple[str, dict] | None] | None = None,
+                 tool_selector: Callable[[str, list[ChatMessage]], set[str] | None] | None = None) -> None:
         """intent_fallback(사용자 문장) → (도구, 인자) | None.
 
         모델이 첫 응답에서 도구를 고르지 않았을 때만 쓰는 보조 규칙 (예: '○○ 틀어줘' → 음악 도구).
@@ -45,6 +46,7 @@ class Agent:
         보조 규칙의 호출도 똑같이 ToolRouter(검증·권한·승인)를 거친다.
         """
         self.intent_fallback = intent_fallback
+        self.tool_selector = tool_selector   # (사용자 말, 이전 대화) → 보낼 도구 이름 | None(전체). agent/tool_selector.py
         self.client = client
         self.registry = registry
         self.router = router
@@ -59,15 +61,28 @@ class Agent:
         seen: set[str] = set()
         invalid = 0
         tools = self.registry.ollama_tools() or None
+        user_text = next((m.content for m in reversed(msgs) if m.role == "user"), "")
         fallback = None
         if self.intent_fallback is not None and tools:
-            user_text = next((m.content for m in reversed(msgs) if m.role == "user"), "")
             try:
                 fallback = self.intent_fallback(user_text)
             except Exception:  # noqa: BLE001 - 보조 규칙 오류가 대화를 막지 않게
                 log.exception("보조 규칙 오류")
             if fallback is not None and fallback[0] not in self.registry.names():
                 fallback = None
+        if self.tool_selector is not None and tools:
+            try:
+                chosen = self.tool_selector(user_text, msgs[:-1])
+            except Exception:  # noqa: BLE001
+                log.exception("도구 고르기 오류 — 전체 도구 사용")
+                chosen = None
+            if chosen is not None:
+                if fallback is not None:
+                    chosen = set(chosen) | {fallback[0]}      # 보조 규칙의 도구는 꼭 보이게
+                picked = [t for t in tools if t["function"]["name"] in chosen]
+                if picked:
+                    log.info("도구 %d/%d개만 보냄", len(picked), len(tools))
+                    tools = picked
         rounds = 0
         while True:
             rounds += 1

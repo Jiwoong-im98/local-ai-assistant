@@ -62,7 +62,10 @@ GUI의 '기억' 탭이나 콘솔 `/mem`, `/mem add <내용>`, `/mem del <번호>
 ```
 
 - 받는 PC에도 Ollama와 LLM 모델(`ollama pull ...`)이 필요하다. 음성 모델은 첫 실행 때 내려받는다.
-- 설정: `dist\Gora\.env.example`을 `.env`로 복사해 고친다. 대화 DB와 로그는 `dist\Gora\data\`에 생긴다.
+- 데이터: 대화 DB·기억·설정·로그는 `%LOCALAPPDATA%\Gora\data\`에 저장된다 (exe를 다시 빌드해도 지워지지 않음).
+  예전 버전처럼 `dist\Gora\data\`에 있던 데이터는 처음 켤 때 한 번 옮겨 온다.
+- 설정: `dist\Gora\.env.example`을 `%LOCALAPPDATA%\Gora\.env`(권장) 또는 exe 옆 `.env`로 복사해 고친다. 둘 다 있으면 exe 옆이 우선.
+  빌드 스크립트는 exe 옆의 `data\`·`.env`를 빌드 동안 보관했다가 되돌린다.
 - GPU 음성 인식용 CUDA DLL이 들어 있어 폴더가 크다 (약 3GB). GPU가 없으면 CPU(small)로 자동 전환.
 
 ## 테스트

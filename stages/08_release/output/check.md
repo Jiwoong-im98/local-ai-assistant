@@ -28,3 +28,13 @@ pass: spec §15 MVP 14개 항목 충족, 보안 테스트·통합(§11.4)·12분
 ## 사용자 확인 대기
 
 - 실제 마이크·스피커, GUI 실제 조작, exe 창 닫기, 콘솔 Ctrl+C
+
+## exe 다시 빌드할 때 데이터가 지워지던 문제 (2026-12-14)
+- 원인: exe가 데이터를 exe 옆 dist\Gora\data 에 두었는데, PyInstaller가 빌드마다 dist\Gora 를 지우고 새로 만듦 → 대화·기억·설정·로그가 사라짐.
+- 수정: exe 실행 시 기본 데이터 폴더 %LOCALAPPDATA%\Gora\data (소스 실행은 그대로 저장소/data). .env는 %LOCALAPPDATA%\Gora\.env 다음 exe 옆 .env(우선).
+  예전 exe 옆 data 는 새 위치에 DB가 없을 때 한 번 복사해 옴 (adopt_legacy_data). 로그에 데이터 폴더 표시.
+- build.ps1: 빌드 동안 exe 옆 data\·.env 를 build\_work\keep 으로 보관했다가 되돌림 (빌드가 실패해도 먼저 되돌림).
+  지난 빌드가 끊겨 보관 폴더가 남아 있으면 지우지 않고 멈춤.
+- 실측: ① 빌드 → '보관: data / 되돌림: data', exe 옆 data 유지 ② 새 exe 실행 → '데이터 폴더: …\AppData\Local\Gora\data (예전 exe 옆 data에서 옮겨 옴)'
+  ③ 대화 1개 만든 뒤 다시 빌드 → 대화 1·메시지 3 그대로.
+- 테스트 4개 추가 (test_config.py), 전체 365 통과.

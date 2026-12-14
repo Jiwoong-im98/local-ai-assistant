@@ -48,6 +48,8 @@ STATUS_LABEL = {"cancelled": " (중단됨)", "error": " (오류)", "ok": ""}
 
 
 def setup_logging(cfg: Config) -> None:
+    from app.config import adopt_legacy_data
+    moved = adopt_legacy_data(cfg.data_dir)      # 예전 exe의 data\ → 사용자 폴더 (한 번만)
     log_dir = cfg.data_dir / "logs"
     log_dir.mkdir(parents=True, exist_ok=True)
     handler = RotatingFileHandler(log_dir / "assistant.log", maxBytes=5_000_000, backupCount=3,
@@ -56,6 +58,7 @@ def setup_logging(cfg: Config) -> None:
     root = logging.getLogger()
     root.setLevel(cfg.log_level.upper())
     root.addHandler(handler)
+    logging.getLogger(__name__).info("데이터 폴더: %s%s", cfg.data_dir, " (예전 exe 옆 data에서 옮겨 옴)" if moved else "")
     logging.getLogger("httpx").setLevel(logging.WARNING)
 
 

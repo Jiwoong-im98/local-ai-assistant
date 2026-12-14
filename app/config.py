@@ -7,14 +7,27 @@ from dataclasses import dataclass, fields
 from pathlib import Path
 
 
+FROZEN = bool(getattr(sys, "frozen", False))
+
+
 def _project_root() -> Path:
-    """소스 실행: 저장소 폴더. PyInstaller 패키지 실행: exe가 있는 폴더 (.env·data/를 exe 옆에 둔다)."""
+    """소스 실행: 저장소 폴더. PyInstaller 패키지 실행: exe가 있는 폴더."""
     if getattr(sys, "frozen", False):
         return Path(sys.executable).resolve().parent
     return Path(__file__).resolve().parent.parent
 
 
+def _user_home() -> Path:
+    """패키지 실행 때 사용자 데이터 폴더: %LOCALAPPDATA%\\Gora.
+
+    exe 옆(dist\\Gora\\data)에 두면 다시 빌드할 때 PyInstaller가 폴더째 지워 대화·기억·설정이 사라졌다 (2026-12-14 실측).
+    """
+    base = os.environ.get("LOCALAPPDATA") or str(Path.home() / "AppData" / "Local")
+    return Path(base) / "Gora"
+
+
 PROJECT_ROOT = _project_root()
+USER_HOME = _user_home() if FROZEN else PROJECT_ROOT
 
 
 @dataclass(frozen=True)
@@ -28,7 +41,7 @@ class Config:
     llm_connect_timeout_s: float = 3.0
     llm_read_timeout_s: float = 120.0
     history_max_turns: int = 10
-    data_dir: Path = PROJECT_ROOT / "data"
+    data_dir: Path = USER_HOME / "data"         # 소스: 저장소/data, exe: %LOCALAPPDATA%\Gora\data
     log_level: str = "INFO"
     # 음성 (Phase 3, 03_voice/output/engine-selection.md)
     voice_enabled: bool = True
@@ -89,7 +102,12 @@ def _convert(name: str, raw: str, kind: type) -> object:
 
 def load_config(env: dict[str, str] | None = None, env_file: Path | None = None) -> Config:
     """환경변수와 .env를 합쳐 Config를 만든다."""
-    merged = parse_env_file(env_file or PROJECT_ROOT / ".env")
+    if env_file is not None:
+        merged = parse_env_file(env_file)
+    else:
+        # exe: 사용자 폴더의 .env를 먼저, exe 옆 .env가 있으면 그 값이 우선 (예전 방식도 계속 동작)
+        merged = parse_env_file(USER_HOME / ".env") if USER_HOME != PROJECT_ROOT else {}
+        merged.update(parse_env_file(PROJECT_ROOT / ".env"))
     merged.update(os.environ if env is None else env)
     kinds = {"str": str, "int": int, "float": float, "bool": bool, "Path": Path}
     kwargs: dict[str, object] = {}
@@ -98,3 +116,19 @@ def load_config(env: dict[str, str] | None = None, env_file: Path | None = None)
         if raw is not None and raw != "":
             kwargs[f.name] = _convert(f.name, raw, kinds[str(f.type)])
     return Config(**kwargs)
+
+
+def adopt_legacy_data(data_dir: Path) -> bool:
+    """예전 exe는 데이터를 exe 옆 data\\에 두었다. 새 위치에 DB가 없고 예전 위치에 있으면 한 번 복사해 온다.
+
+    (빌드가 exe 옆 폴더를 지우기 전에 옮겨 둔 사용자, 또는 exe 폴더를 통째로 복사해 쓰던 경우를 위해)
+    """
+    import shutil
+    old = PROJECT_ROOT / "data"
+    if not FROZEN or old.resolve() == data_dir.resolve():
+        return False
+    if (data_dir / "assistant.db").exists() or not (old / "assistant.db").exists():
+        return False
+    data_dir.parent.mkdir(parents=True, exist_ok=True)
+    shutil.copytree(old, data_dir, dirs_exist_ok=True)
+    return True

@@ -38,3 +38,10 @@ pass: spec §15 MVP 14개 항목 충족, 보안 테스트·통합(§11.4)·12분
 - 실측: ① 빌드 → '보관: data / 되돌림: data', exe 옆 data 유지 ② 새 exe 실행 → '데이터 폴더: …\AppData\Local\Gora\data (예전 exe 옆 data에서 옮겨 옴)'
   ③ 대화 1개 만든 뒤 다시 빌드 → 대화 1·메시지 3 그대로.
 - 테스트 4개 추가 (test_config.py), 전체 365 통과.
+
+## exe 크기 줄이기 (2026-12-14)
+- 실측: whisper large-v3-turbo GPU 인식(짧은·긴 문장 + 0.5/8/28초 소리) 중 프로세스에 올라온 nvidia DLL은
+  cublas64_12·cublasLt64_12·cudnn64_9·cudnn_cnn64_9·cudnn_graph64_9·cudnn_ops64_9 6개뿐.
+  안 쓰는 것: cudnn_engines_precompiled(500MB)·cudnn_adv(219MB)·nvrtc(179MB)·cudnn_engines_runtime_compiled(39MB) 등.
+- gora.spec: 6개 + 안전용 cudnn_heuristic만 넣음. 다른 GPU에서 더 필요하면 STT 준비(warm-up)가 실패해 CPU(small)로 자동 전환.
+- 결과: exe 폴더 2.3GB → 1.36GB (nvidia 1.95GB → 1.01GB), 빌드 72초. 새 exe에서 'STT GPU 준비 (large-v3-turbo, 8.8s)' 확인.

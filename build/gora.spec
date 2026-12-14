@@ -4,7 +4,9 @@
 # - onedir: onefile은 실행할 때마다 수 GB를 임시 폴더에 풀어 느리므로 쓰지 않는다.
 # - 모델(Whisper·Supertonic·Ollama LLM)은 넣지 않는다. Whisper·Supertonic은 첫 실행 때 내려받아
 #   사용자 캐시(%USERPROFILE%\.cache\huggingface)에 두고, LLM은 Ollama가 관리한다.
-# - GPU 음성 인식용 nvidia DLL은 전부 넣는다 (약 2GB). 빠지면 CPU(small)로 자동 전환된다.
+# - GPU 음성 인식용 nvidia DLL은 실제로 쓰는 것만 넣는다 (2026-12-14 실측: whisper turbo GPU 인식 중 올라온 DLL
+#   cublas·cublasLt·cudnn·cudnn_cnn·cudnn_graph·cudnn_ops 6개 + 안전용 cudnn_heuristic). 2.0GB → 약 1.0GB.
+#   다른 GPU에서 빠진 DLL이 필요하면 STT 준비(warm-up)가 실패해 CPU(small)로 자동 전환된다.
 from pathlib import Path
 import sysconfig
 
@@ -21,8 +23,12 @@ datas = [
 datas += collect_data_files("faster_whisper")      # Silero VAD onnx
 
 binaries = collect_dynamic_libs("ctranslate2")
+GPU_DLLS = {"cublas64_12.dll", "cublasLt64_12.dll", "cudnn64_9.dll", "cudnn_cnn64_9.dll", "cudnn_graph64_9.dll",
+            "cudnn_ops64_9.dll", "cudnn_heuristic64_9.dll"}
 for bin_dir in sorted((SITE / "nvidia").glob("*/bin")):
     for dll in bin_dir.glob("*.dll"):
+        if dll.name not in GPU_DLLS:
+            continue
         # voice/stt_engine.nvidia_dll_dirs()가 sys.path 아래 nvidia/*/bin 을 찾는다
         binaries.append((str(dll), f"nvidia/{bin_dir.parent.name}/bin"))
 

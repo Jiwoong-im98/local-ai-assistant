@@ -12,19 +12,36 @@ log = logging.getLogger(__name__)
 
 
 def all_specs(allow: Allowlist | None = None, *, process_ops=None, volume_backend=None, media_sender=None,
-              url_opener=None, song_finder=None) -> list[ToolSpec]:
+              url_opener=None, song_finder=None, timers=None, clipboard=None, ocr=None,
+              http_get=None, weather_city: str = "서울") -> list[ToolSpec]:
     """만들 수 있는 모든 Tool (권한 단계 필터 전). 백엔드는 테스트에서 가짜로 바꾼다.
 
     song_finder: 유튜브 곡 찾기. 실제 브라우저를 쓸 때(url_opener 없음)만 기본으로 인터넷 검색을 켠다 →
     가짜 브라우저를 쓰는 테스트는 인터넷에 접속하지 않는다.
+    http_get도 같다: 실제 브라우저일 때만 진짜 인터넷 (날씨·웹 검색). 테스트는 가짜를 넘기거나 오프라인 함수.
+    timers: TimerManager (앱이 만들어 알림을 받는다). 없으면 화면에 알릴 곳 없이 로그만 남는 관리자.
+    clipboard: (get_text, set_text). ocr: 글자를 돌려주는 함수 (테스트용).
     """
-    from tools import browser, file_manager, media, system, system_tools, volume, youtube_search
-    if song_finder is None and url_opener is None:
+    from tools import (browser, desktop, file_manager, media, screen_ocr, system, system_tools, volume,
+                       web_info, youtube_search)
+    real = url_opener is None
+    if song_finder is None and real:
         song_finder = youtube_search.find_song
+    if http_get is None and not real:
+        def http_get(url: str) -> str:
+            raise OSError("테스트: 인터넷 사용 안 함")
+    if timers is None:
+        timers = desktop.TimerManager()
+    clip = desktop.make_clipboard_specs(*clipboard) if clipboard else desktop.make_clipboard_specs()
+    if ocr is None and not real:
+        def ocr() -> str:
+            raise RuntimeError("테스트: 화면 읽기 안 함")
 
     allow = allow if allow is not None else Allowlist.default()
     return [*system_tools.SPECS, *system.make_specs(allow, process_ops), *volume.make_specs(volume_backend),
-            *media.make_specs(media_sender), *file_manager.make_specs(allow), *browser.make_specs(url_opener, song_finder)]
+            *media.make_specs(media_sender), *file_manager.make_specs(allow), *browser.make_specs(url_opener, song_finder),
+            *desktop.SYSTEM_SPECS, *clip, *desktop.make_timer_specs(timers),
+            *web_info.make_specs(weather_city, http_get), *screen_ocr.make_specs(ocr)]
 
 
 def build_default_registry(allow: Allowlist | None = None, level: PermissionLevel = DEFAULT_LEVEL,

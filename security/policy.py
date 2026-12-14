@@ -5,9 +5,9 @@
 
 | 단계 | 이름 | 할 수 있는 일 | 승인 |
 |---|---|---|---|
-| 0 | 조회만 | 시각·볼륨 확인, 허용 폴더 검색 | 없음 |
-| 1 | 일상 제어 | + 허용 프로그램 실행, 볼륨·음소거, 미디어 키, 웹 페이지·YouTube Music 열기 | 없음 |
-| 2 | 파일·종료 (기본) | + 허용 폴더 안 파일 복사·이동, 허용 프로그램 창 닫기 | 매번 필요 |
+| 0 | 조회만 | 시각·볼륨·시스템 정보 확인, 허용 폴더 검색, 날씨·웹 검색(인터넷), 타이머 목록 | 없음 |
+| 1 | 일상 제어 | + 허용 프로그램 실행, 볼륨·음소거, 미디어 키, 웹 페이지·YouTube Music 열기, 타이머·알람, 클립보드(개인정보 가림) | 없음 |
+| 2 | 파일·종료 (기본) | + 허용 폴더 안 파일 복사·이동, 허용 프로그램 창 닫기, 화면 글자 읽기(개인정보 가림) | 매번 필요 |
 | 3 | 고위험 | + 삭제·덮어쓰기 등 (현재 해당 Tool 없음, 만들면 휴지통·승인 필수) | 매번 필요 |
 
 어느 단계에서도 하지 않는 일 (코드로 막음):
@@ -39,6 +39,10 @@ TOOL_LEVEL: dict[str, PermissionLevel] = {
     "get_current_time": PermissionLevel.READ_ONLY,
     "get_volume": PermissionLevel.READ_ONLY,
     "search_files": PermissionLevel.READ_ONLY,
+    "get_system_info": PermissionLevel.READ_ONLY,
+    "get_weather": PermissionLevel.READ_ONLY,      # 도시 이름이 인터넷(Open-Meteo)으로 나감
+    "web_search": PermissionLevel.READ_ONLY,       # 검색어가 인터넷(DuckDuckGo)으로 나감
+    "list_timers": PermissionLevel.READ_ONLY,
     "open_application": PermissionLevel.EVERYDAY,
     "set_volume": PermissionLevel.EVERYDAY,
     "change_volume": PermissionLevel.EVERYDAY,
@@ -46,10 +50,16 @@ TOOL_LEVEL: dict[str, PermissionLevel] = {
     "media_control": PermissionLevel.EVERYDAY,
     "open_url": PermissionLevel.EVERYDAY,
     "open_youtube_music": PermissionLevel.EVERYDAY,
+    "set_timer": PermissionLevel.EVERYDAY,
+    "set_alarm": PermissionLevel.EVERYDAY,
+    "cancel_timer": PermissionLevel.EVERYDAY,
+    "read_clipboard": PermissionLevel.EVERYDAY,    # 개인정보 가린 뒤 넘김 (security/redact.py)
+    "copy_to_clipboard": PermissionLevel.EVERYDAY,
     "remember": PermissionLevel.EVERYDAY,          # 내 PC DB에 기억 한 줄 저장 (명시 요청 검사 있음, Phase 7)
     "copy_file": PermissionLevel.FILES,
     "move_file": PermissionLevel.FILES,
     "close_application": PermissionLevel.FILES,
+    "read_screen_text": PermissionLevel.FILES,     # 화면 OCR: 매번 승인 + 개인정보 가림
 }
 
 

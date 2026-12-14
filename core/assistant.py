@@ -39,6 +39,7 @@ class Assistant:
         self.last_tool_outcomes: list[ToolOutcome] = []
         # 모든 턴(텍스트·음성)의 Tool 결과를 받는 구독자 (GUI 작업 표시용)
         self.tool_listeners: list[Callable[[ToolOutcome], None]] = []
+        self.timers = None   # tools.desktop.TimerManager (앱이 넣어 줌, 화면·콘솔이 알림을 받음)
         self._busy = threading.Lock()
 
     @property

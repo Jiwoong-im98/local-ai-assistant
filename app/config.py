@@ -21,7 +21,7 @@ PROJECT_ROOT = _project_root()
 class Config:
     ollama_host: str = "http://localhost:11434"
     llm_model: str = "qwen3:4b-instruct-2507-q4_K_M"  # TRD ADR-09
-    llm_num_ctx: int = 4096
+    llm_num_ctx: int = 8192
     llm_think: bool = False
     llm_temperature: float = 0.7
     llm_keep_alive: str = "30m"
@@ -50,6 +50,7 @@ class Config:
     # PC 제어 (Phase 5) — 권한 단계: security/policy.py
     permission_level: int = 2            # 0 조회만 / 1 일상 제어 / 2 파일·종료(승인) / 3 고위험(승인)
     extra_file_roots: str = ""           # 문서·다운로드·바탕화면 외에 허용할 폴더 (; 로 구분)
+    weather_city: str = "서울"            # 날씨를 물을 때 도시를 말하지 않으면 이 도시
 
 
 def parse_env_file(path: Path) -> dict[str, str]:

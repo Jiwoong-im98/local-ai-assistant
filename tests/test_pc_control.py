@@ -173,7 +173,11 @@ def test_permission_levels_filter_registry(env):
     names = {lv: set(build_default_registry(allow, lv, process_ops=FakeOps(), volume_backend=FakeVolume(),
                                             media_sender=lambda v: True, url_opener=lambda u: True).names())
              for lv in PermissionLevel}
-    assert names[PermissionLevel.READ_ONLY] == {"get_current_time", "get_volume", "search_files"}
+    assert names[PermissionLevel.READ_ONLY] == {"get_current_time", "get_volume", "search_files", "get_system_info",
+                                                "get_weather", "web_search", "list_timers"}
+    assert {"set_timer", "read_clipboard", "copy_to_clipboard"} <= names[PermissionLevel.EVERYDAY]
+    assert "read_screen_text" not in names[PermissionLevel.EVERYDAY]       # 화면 읽기는 2단계부터
+    assert "read_screen_text" in names[PermissionLevel.FILES]
     assert {"open_application", "set_volume", "media_control", "open_url"} <= names[PermissionLevel.EVERYDAY]
     assert not {"copy_file", "move_file", "close_application"} & names[PermissionLevel.EVERYDAY]
     assert {"copy_file", "move_file", "close_application"} <= names[PermissionLevel.FILES]

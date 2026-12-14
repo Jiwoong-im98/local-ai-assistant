@@ -1,0 +1,227 @@
+"""생활 편의·인터넷 Tool: 개인정보 가리기, 웹 검색·날씨(가짜 인터넷), 타이머, 클립보드, 화면 글자 읽기."""
+from __future__ import annotations
+
+import json
+from datetime import datetime
+
+import pytest
+from pydantic import ValidationError
+
+from agent.schemas import NoArgs
+from security.redact import redact
+from tools import desktop, screen_ocr, web_info
+
+
+# ------------------------------------------------------------------ 개인정보 가리기
+
+@pytest.mark.parametrize("text,kind", [
+    ("주민번호 900101-1234567", "주민번호"),
+    ("카드 4111 1111 1111 1111", "카드번호"),
+    ("연락처 010-1234-5678", "전화번호"),
+    ("사무실 02-123-4567", "전화번호"),
+    ("메일 kim@example.com", "이메일"),
+    ("비밀번호: hunter2!", "비밀번호"),
+    ("password=abc123", "비밀번호"),
+    ("계좌 110-123-456789", "계좌번호"),
+    ("키 sk-abcdefghijklmnopqrstuv", "API키"),
+])
+def test_redact_hides_personal_info(text, kind):
+    r = redact(text)
+    assert f"[{kind}]" in r.text and r.counts.get(kind) == 1
+
+
+@pytest.mark.parametrize("text", ["날짜 2026-12-14", "가격 12,000원", "시각 11:48", "버전 3.11.9",
+                                  "주문 12-34-56", "숫자 1234 5678 9012 3456"])   # 마지막은 카드 검증(Luhn) 실패
+def test_redact_keeps_ordinary_numbers(text):
+    r = redact(text)
+    assert r.text == text and r.total == 0
+
+
+# ------------------------------------------------------------------ 웹 검색·날씨 (가짜 인터넷)
+
+DDG = '''
+<div class="result results_links results_links_deep web-result ">
+ <a rel="nofollow" class="result__a" href="//duckduckgo.com/l/?uddg=https%3A%2F%2Fnews.example.com%2Fa&amp;rut=x">노벨 <b>문학상</b> 발표</a>
+ <a class="result__snippet" href="#">헝가리 작가가 &quot;수상&quot;했다.</a>
+</div>
+<div class="result results_links results_links_deep web-result ">
+ <a rel="nofollow" class="result__a" href="//duckduckgo.com/l/?uddg=https%3A%2F%2Fduckduckgo.com%2Fy.js%3Fad">광고</a>
+</div>
+<div class="result results_links results_links_deep web-result ">
+ <a rel="nofollow" class="result__a" href="https://b.example.com/">두 번째</a>
+</div>'''
+
+
+def test_parse_ddg_real_urls_and_skips_ads():
+    res = web_info.parse_ddg(DDG)
+    assert [r["url"] for r in res] == ["https://news.example.com/a", "https://b.example.com/"]
+    assert res[0]["title"] == "노벨 문학상 발표" and res[0]["snippet"] == '헝가리 작가가 "수상"했다.'
+
+
+def test_web_search_tool_marks_unverified_and_handles_offline():
+    ok = web_info.web_search(web_info.SearchArgs(query="노벨"), get=lambda u: DDG)
+    assert ok.ok and not ok.verified and "1. 노벨 문학상 발표" in ok.message
+
+    def offline(u):
+        raise OSError("down")
+    bad = web_info.web_search(web_info.SearchArgs(query="노벨"), get=offline)
+    assert not bad.ok and "인터넷" in bad.message
+
+
+FORECAST = {"current": {"temperature_2m": 6.2, "apparent_temperature": 2.1, "weather_code": 2,
+                        "relative_humidity_2m": 58, "wind_speed_10m": 11},
+            "daily": {"weather_code": [2, 61], "temperature_2m_max": [7, 9], "temperature_2m_min": [2, 4],
+                      "precipitation_probability_max": [57, 80]}}
+
+
+def fake_get(urls):
+    def get(url):
+        urls.append(url)
+        if "geocoding" in url:
+            return json.dumps({"results": [{"name": "하남시", "latitude": 37.5, "longitude": 127.2, "population": 1}]})
+        return json.dumps(FORECAST)
+    return get
+
+
+def test_weather_known_city_skips_geocoding():
+    urls = []
+    r = web_info.make_weather("서울", fake_get(urls))(web_info.WeatherArgs(city="부산광역시", day="tomorrow"))
+    assert r.ok and r.message.startswith("내일 부산: 약한 비, 최저 4° / 최고 9°, 강수 확률 80%")
+    assert len(urls) == 1 and "latitude=35.18" in urls[0]
+
+
+def test_weather_default_city_and_geocoding():
+    urls = []
+    w = web_info.make_weather("서울", fake_get(urls))
+    assert "오늘 서울: 구름 조금" in w(web_info.WeatherArgs()).message and "지금 6°" in w(web_info.WeatherArgs()).message
+    urls.clear()
+    assert "하남시" in w(web_info.WeatherArgs(city="하남")).message and "geocoding" in urls[0]
+
+
+# ------------------------------------------------------------------ 타이머·알람
+
+def make_timers(now=datetime(2026, 12, 14, 23, 50)):
+    mgr = desktop.TimerManager(now=lambda: now, start=False)
+    return mgr, {s.name: s for s in desktop.make_timer_specs(mgr)}
+
+
+def test_timer_and_alarm_set_list_fire_cancel():
+    mgr, s = make_timers()
+    heard = []
+    mgr.listeners.append(heard.append)
+    assert "3분 타이머" in s["set_timer"].handler(desktop.TimerArgs(minutes=3, label="라면")).message
+    assert "내일 07시 30분" in s["set_alarm"].handler(desktop.AlarmArgs(time="07:30")).message   # 지난 시각 → 내일
+    assert "오늘 23시 55분" in s["set_alarm"].handler(desktop.AlarmArgs(time="23:55")).message
+    listing = s["list_timers"].handler(NoArgs()).message
+    assert "1번 '라면' 타이머" in listing and listing.index("1번") < listing.index("3번") < listing.index("2번")
+    mgr.fire(1)
+    assert heard == ["⏰ 라면 시간이에요!"] and 1 not in mgr.timers
+    mgr.fire(1)                                                   # 두 번 울리지 않음
+    assert len(heard) == 1
+    assert "2번" in s["cancel_timer"].handler(desktop.CancelArgs(timer_id=2)).message
+    assert not s["cancel_timer"].handler(desktop.CancelArgs(timer_id=9)).ok
+    assert s["cancel_timer"].handler(desktop.CancelArgs()).ok and not mgr.timers
+
+
+def test_timer_limits():
+    with pytest.raises(ValidationError):
+        desktop.TimerArgs()                                       # 0초
+    with pytest.raises(ValidationError):
+        desktop.TimerArgs(hours=24, minutes=1)                    # 24시간 넘음
+    with pytest.raises(ValidationError):
+        desktop.AlarmArgs(time="25:00")
+    mgr, s = make_timers()
+    for _ in range(desktop.MAX_TIMERS):
+        assert s["set_timer"].handler(desktop.TimerArgs(seconds=10)).ok
+    assert not s["set_timer"].handler(desktop.TimerArgs(seconds=10)).ok
+
+
+def test_real_timer_fires_in_background():
+    import threading
+    mgr = desktop.TimerManager()
+    done = threading.Event()
+    mgr.listeners.append(lambda m: done.set())
+    desktop.make_timer_specs(mgr)[0].handler(desktop.TimerArgs(seconds=1))
+    assert done.wait(3)
+
+
+# ------------------------------------------------------------------ 클립보드
+
+def test_clipboard_read_redacts_and_copy_verifies():
+    box = {"v": "연락처 010-1234-5678 회의는 3시"}
+    read, copy = desktop.make_clipboard_specs(lambda: box["v"], lambda t: box.update(v=t))
+    r = read.handler(NoArgs())
+    assert r.ok and "[전화번호]" in r.message and "010-1234" not in r.message and "전화번호 1개는 가렸어요" in r.message
+    assert copy.handler(desktop.CopyArgs(text="안녕")).ok and box["v"] == "안녕"
+    box["v"] = None
+    assert not read.handler(NoArgs()).ok
+
+
+# ------------------------------------------------------------------ 화면 글자 읽기
+
+def test_screen_text_redacted_and_errors_reported():
+    spec = screen_ocr.make_specs(lambda: "메일 kim@example.com\n회의 3시")[0]
+    r = spec.handler(NoArgs())
+    assert r.ok and "[이메일]" in r.message and "kim@" not in r.message and "회의 3시" in r.message
+    assert spec.summary(NoArgs()).startswith("화면 글자 읽기")
+
+    def no_korean():
+        raise RuntimeError("Windows 한국어 OCR이 없어요.")
+    assert screen_ocr.make_specs(no_korean)[0].handler(NoArgs()).message == "Windows 한국어 OCR이 없어요."
+    assert not screen_ocr.make_specs(lambda: "  ")[0].handler(NoArgs()).ok
+
+
+def test_screen_ocr_reads_korean_from_image(tmp_path):
+    """실제 Windows OCR (화면이 아니라 그림 파일). 한국어 인식기가 없는 PC는 건너뜀."""
+    import os
+    os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
+    from PySide6.QtGui import QColor, QFont, QFontDatabase, QImage, QPainter
+    from PySide6.QtWidgets import QApplication
+    QApplication.instance() or QApplication([])
+    fid = QFontDatabase.addApplicationFont("C:/Windows/Fonts/malgun.ttf")   # 오프스크린에서도 한글 글꼴
+    family = QFontDatabase.applicationFontFamilies(fid)[0] if fid >= 0 else "Malgun Gothic"
+    img = QImage(700, 120, QImage.Format.Format_RGB32)
+    img.fill(QColor("white"))
+    p = QPainter(img)
+    p.setFont(QFont(family, 22))
+    p.setPen(QColor("black"))
+    p.drawText(20, 70, "오늘 할 일 보고서")
+    p.end()
+    path = tmp_path / "t.png"
+    img.save(str(path))
+    try:
+        text = screen_ocr.run_ocr(path)
+    except RuntimeError as e:
+        pytest.skip(str(e))
+    assert "보고서" in text.replace(" ", "")
+
+
+# ------------------------------------------------------------------ 보조 규칙 (모델이 도구를 안 골랐을 때만)
+
+@pytest.mark.parametrize("text,want", [
+    ("내가 복사한 거 요약해줘", ("read_clipboard", {})),
+    ("클립보드에 뭐 있어?", ("read_clipboard", {})),
+    ("지금 화면에 뭐라고 써 있는지 읽어줘", ("read_screen_text", {})),
+    ("고라야 비트코인 시세 검색해줘", ("web_search", {"query": "비트코인 시세"})),
+    ("네이버에서 맛집 찾아줘", ("web_search", {"query": "맛집"})),
+    ("아이유 좋은 날 틀어줘", ("open_youtube_music", {"query": "아이유 좋은 날"})),
+    ("10분 뒤에 알려줘", ("set_timer", {"hours": 0, "minutes": 10, "seconds": 0})),
+    ("1시간 30분 후에 깨워줘", ("set_timer", {"hours": 1, "minutes": 30, "seconds": 0})),
+    ("이따가 알려줘", None),
+    ("컴퓨터 메모리 얼마나 쓰고 있어?", ("get_system_info", {})),
+    ("배터리 몇 퍼센트야", ("get_system_info", {})),
+    ("'회의는 3시'를 클립보드에 복사해줘", None),     # 쓰기는 모델에 맡김 (글 내용을 모델이 골라야 함)
+    ("화면 밝기 올려줘", None),
+    ("보고서 파일 찾아줘", None),                      # 파일 찾기는 웹 검색이 아님
+    ("오늘 날씨 어때?", None),
+    ("안녕", None),
+])
+def test_assistant_intent(text, want):
+    from tools.intents import assistant_intent
+    assert assistant_intent(text) == want
+
+
+def test_weather_alias_jeju():
+    urls = []
+    r = web_info.make_weather("서울", fake_get(urls))(web_info.WeatherArgs(city="제주도"))
+    assert r.ok and "오늘 제주" in r.message and len(urls) == 1

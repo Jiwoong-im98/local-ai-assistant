@@ -530,7 +530,10 @@ def build_assistant(cfg: Config, approver: "Callable[[ApprovalRequest], bool] | 
 
         extra = [Path(p.strip()) for p in cfg.extra_file_roots.split(";") if p.strip()]
         level = parse_level(cfg.permission_level)
-        registry = build_default_registry(Allowlist.default(extra), level)
+        from tools.desktop import TimerManager
+        timers = TimerManager()
+        registry = build_default_registry(Allowlist.default(extra), level, timers=timers,
+                                          weather_city=cfg.weather_city)
         for spec in memory.tool_specs():  # remember — 권한 단계 검사를 똑같이 거친다
             if allowed(spec.name, level):
                 registry.register(spec)
@@ -538,10 +541,11 @@ def build_assistant(cfg: Config, approver: "Callable[[ApprovalRequest], bool] | 
         router = ToolRouter(registry, PermissionManager(approver, timeout_s=cfg.approval_timeout_s),
                             TaskHistoryRepository(db),
                             conversation_id=lambda: holder["a"].current_conversation_id if "a" in holder else None)
-        from tools.youtube_search import music_intent
-        agent = Agent(client, registry, router, max_rounds=cfg.agent_max_rounds, intent_fallback=music_intent)
+        from tools.intents import assistant_intent
+        agent = Agent(client, registry, router, max_rounds=cfg.agent_max_rounds, intent_fallback=assistant_intent)
     assistant = Assistant(client, repo, max_turns=cfg.history_max_turns, num_ctx=cfg.llm_num_ctx, agent=agent,
                           memory=memory, settings=settings, tool_permissions=ToolPermissionRepository(db))
+    assistant.timers = timers if agent is not None else None   # 화면·콘솔이 알림을 받는다 (listeners)
     if agent is not None:
         holder["a"] = assistant
         assistant.apply_saved_tool_restrictions()  # 사용자가 꺼 둔 도구·항상 승인 (줄이는 방향만)
@@ -569,6 +573,8 @@ def main() -> None:
         sys.exit(3)
     voice_factory = (lambda: build_voice(cfg, assistant)) if cfg.voice_enabled else None
     chat = ConsoleChat(cfg, assistant, voice_factory)
+    if getattr(assistant, "timers", None) is not None:
+        assistant.timers.listeners.append(lambda msg: print(f"\n{msg}", flush=True))
     if cfg.voice_enabled and cfg.voice_preload:
         chat.preload_voice_async()
     chat.run()

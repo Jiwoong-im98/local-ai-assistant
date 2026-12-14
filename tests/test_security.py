@@ -29,7 +29,18 @@ FORBIDDEN_MODULES = {"pickle", "marshal", "shelve", "code", "codeop", "runpy"}
 SUBPROCESS_ALLOWED = {
     "tools/system.py",       # 허용 목록의 절대 경로 프로그램만 실행 (open_application)
     "voice/tts_engine.py",   # Windows SAPI 대체 TTS (System32 powershell, 문장은 파일로 전달)
+    "tools/screen_ocr.py",   # Windows 내장 OCR (코드에 고정된 PowerShell 스크립트, Tool 인자 없음)
 }
+
+
+def test_screen_ocr_tool_takes_no_arguments_and_needs_approval():
+    """화면 읽기 Tool은 LLM이 아무 값도 넘길 수 없고(고정 스크립트), 매번 승인·2단계 이상이다."""
+    from agent.schemas import NoArgs
+    from security.policy import TOOL_LEVEL, PermissionLevel
+    from tools import screen_ocr
+    spec = screen_ocr.make_specs(lambda: "")[0]
+    assert spec.args_model is NoArgs and spec.risk.needs_approval
+    assert TOOL_LEVEL[spec.name] >= PermissionLevel.FILES
 
 
 def _rel(p: Path) -> str:

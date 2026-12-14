@@ -8,7 +8,7 @@ from app.config import PROJECT_ROOT, load_config, parse_env_file
 def test_defaults(tmp_path):
     cfg = load_config(env={}, env_file=tmp_path / "none.env")
     assert cfg.llm_model == "qwen3:4b-instruct-2507-q4_K_M"
-    assert cfg.llm_num_ctx == 4096
+    assert cfg.llm_num_ctx == 8192   # 도구 23개 스키마가 4096을 넘음 (2026-12-14 실측 5212토큰)
     assert cfg.llm_think is False
 
 

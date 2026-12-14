@@ -781,3 +781,31 @@ def test_approval_dialog_long_text_in_scroll_box(qapp):
     assert short.detail is None and short.summary.text() == "파일 a를 b로 복사"
     for d in (dlg, short):
         d.reject()
+
+
+def test_second_launch_shows_existing_window(qapp):
+    """두 번째 실행은 'show'만 보내고 끝난다 → 첫 실행이 창을 보여 준다."""
+    from gui.single_instance import InstanceServer, notify_running, server_name
+    name = server_name("pytest-" + str(os.getpid()))
+    assert not notify_running(name, 200)              # 아직 아무도 없음
+    shown = []
+    srv = InstanceServer(lambda: shown.append(1), name)
+    import subprocess
+    import sys
+    # 실제처럼 다른 프로세스가 알린다 (같은 스레드에서는 서버가 받을 틈이 없음)
+    child = subprocess.Popen([sys.executable, "-c",
+                              "import sys; from PySide6.QtCore import QCoreApplication; a = QCoreApplication([]); "
+                              "from gui.single_instance import notify_running; "
+                              f"sys.exit(0 if notify_running({name!r}, 3000) else 3)"])
+    deadline = time.time() + 10
+    while child.poll() is None and time.time() < deadline:
+        qapp.processEvents()
+        time.sleep(0.02)
+    assert child.returncode == 0
+    deadline = time.time() + 3
+    while not shown and time.time() < deadline:
+        qapp.processEvents()
+        time.sleep(0.02)
+    assert shown == [1]
+    srv.server.close()
+    assert server_name("Kim") == server_name("kim") != server_name("lee")

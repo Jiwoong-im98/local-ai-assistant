@@ -33,6 +33,9 @@ def main() -> int:
 
     app = QApplication(sys.argv)
     app.setApplicationName("로컬 AI 비서")
+    from gui.single_instance import InstanceServer, notify_running
+    if notify_running():       # 이미 떠 있으면 그 창을 보여 주고 끝 (트레이에 숨어 있어도)
+        return 0
     from gui import theme
     theme.apply(app)
     try:
@@ -58,6 +61,7 @@ def main() -> int:
         win.chat.view.add("⚠ " + health.error.user_message, "error")
         win.header.set_online(False)
     win.show()
+    instance = InstanceServer(win.show_from_tray)   # noqa: F841 - 창이 살아 있는 동안 유지
     return app.exec()
 
 

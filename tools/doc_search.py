@@ -37,6 +37,9 @@ def display_path(path: str, roots: list[Path]) -> str:
 
 
 _VERBISH = re.compile(r"(?:지|야|줘|해|어|까|니|요|냐|다)$")
+# 동사·어미 꼴('나눠', '놨었지', '정리했던')은 문서에 그대로 없을 수 있어 '없는 낱말'로 치지 않는다
+# (실측: '※ 나눠가 없음' 표시 때문에 '권한 단계 0~3'이 있는데도 '명시되어 있지 않다'고 답함)
+_VERB_FORM = re.compile(r"(?:었|았|했|겠|였)|[어아워줘봐해돼져눠놔둬와]$|(?:는지|던|은지|을까)$")
 _ASK_WORDS = {"뭐라고", "어떻게", "무엇", "무슨", "뭐였지", "언제", "어디", "누구", "정리", "요약", "찾아줘", "알려줘",
               "있는지", "썼는지", "적었는지", "얼마", "얼마나"}
 
@@ -47,13 +50,28 @@ def missing_words(query: str, texts: list[str]) -> list[str]:
     from memory.doc_index import _words
     low = " ".join(texts).lower()
     out = []
-    for w in _words(query):
-        if w in _ASK_WORDS or (_VERBISH.search(w) and len(w) <= 3):
+    for w in dict.fromkeys(_words(query)):
+        if w in _ASK_WORDS or (_VERBISH.search(w) and len(w) <= 3) or _VERB_FORM.search(w):
             continue
         stem = w[:-1] if len(w) > 2 and w[-1] in "에의을를이가은는도로와과" else w
         if w not in low and stem not in low:
             out.append(w)
     return out
+
+
+def excerpt(text: str, query: str, size: int = EXCERPT_CHARS) -> str:
+    """질문 낱말이 처음 나오는 곳을 중심으로 size자. 실측 (2026-12-14): 앞 300자만 보여 주니 조각 뒤쪽의
+    '권한 단계는 0~3' 문장이 잘려 모델이 '명시되어 있지 않다'고 답함."""
+    from memory.doc_index import _words
+    flat = " ".join(text.split())
+    if len(flat) <= size:
+        return flat
+    low = flat.lower()
+    words = list(dict.fromkeys(_words(query)))
+    pairs = [f"{a} {b}" for a, b in zip(words, words[1:])]
+    pos = next((low.find(x) for x in pairs + words if low.find(x) >= 0), 0)
+    start = max(0, min(pos - size // 4, len(flat) - size))
+    return ("…" if start else "") + flat[start:start + size] + ("…" if start + size < len(flat) else "")
 
 
 def make_specs(index) -> list[ToolSpec]:
@@ -71,7 +89,7 @@ def make_specs(index) -> list[ToolSpec]:
             return ToolResult(True, True, msg + " (찾는 곳: 문서·다운로드·바탕화면의 txt·md·csv·docx·hwpx)")
         lines, hidden = [], 0
         for i, h in enumerate(hits, 1):
-            r = redact(" ".join(h.text.split())[:EXCERPT_CHARS])
+            r = redact(excerpt(h.text, a.query))
             hidden += r.total
             gone = missing_words(a.query, [h.text + " " + h.path])     # 폴더 이름도 ('고라_AI비서_문서\…')
             note = f" ※ 이 발췌에는 {'·'.join(repr(w) for w in gone)}이(가) 없음" if gone else ""

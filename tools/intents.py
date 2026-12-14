@@ -63,6 +63,9 @@ _DOC_NOT = re.compile(r"파일|이름|폴더|옮겨|복사|이동|열어|인터�
 _DOC_DROP = re.compile(r"내용|내가|나의|내|정리해\s*(?:둔|놓은)|적어\s*(?:둔|놓은)|써\s*(?:둔|놓은)|작성한|문서|자료|"
                        r"중에서|중에|에서|있어|있나|있는지|찾아\s*줘|찾아|알려\s*줘|보여\s*줘|뭐라고|요약해\s*줘|요약|"
                        r"관련(?:된)?|내용|부분|거|것|좀|[?.!,]")
+# '○○ 몇 단계로 나눠 놨었지? 내 문서에서 찾아줘' — 찾을 내용이 앞에 오고 '문서에서 찾아줘'가 뒤에 (실측: 모델이 도구 없이 답함)
+_DOC_ASK_TAIL = re.compile(r"^(.+?)[\s?.,!]*(?:내\s*)?(?:문서|자료|메모|노트)(?:들)?\s*(?:에서|중에서|중에|안에서)\s*"
+                           r"(?:좀\s*)?(?:찾아|검색|알려|확인)")
 _DOC_TAIL = re.compile(r"\s*(?:관련(?:된)?|에\s*대한|대해|내용|부분|거|것)(?:\s*(?:을|를|이|가))?\s*$")
 
 
@@ -84,6 +87,11 @@ def assistant_intent(text: str) -> tuple[str, dict] | None:
         return "read_clipboard", {}
     if _SCREEN.search(t) and _SCREEN_READ.search(t) and "밝기" not in t:
         return "read_screen_text", {}
+    m2 = _DOC_ASK_TAIL.search(t)
+    if m2 and not _DOC_NOT.search(m2.group(1)):
+        q = " ".join(_DOC_DROP.sub(" ", m2.group(1)).split())
+        if len(q) >= 2:
+            return "search_documents", {"query": q}
     m = _DOC_ASK.search(t)
     if m:
         q = m.group(1)

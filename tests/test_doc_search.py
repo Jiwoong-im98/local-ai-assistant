@@ -255,3 +255,35 @@ def test_folder_name_counts_and_one_missing_word_is_not_fatal(tmp_path):
     idx.refresh()
     msg = make_specs(idx)[0].handler(DocSearchArgs(query="고라 권한 단계")).message
     assert "네 단계" in msg and "주의" not in msg and "※" not in msg
+
+
+def test_excerpt_centers_on_query_words():
+    from tools.doc_search import excerpt
+    text = "가" * 350 + " 권한 단계는 0부터 3까지 " + "나" * 200
+    ex = excerpt(text, "고라 권한 단계 몇 단계", size=120)
+    assert "권한 단계는 0부터 3까지" in ex and ex.startswith("…") and len(ex) <= 122
+    assert excerpt("짧은 글", "아무거나") == "짧은 글"
+    assert excerpt("다" * 500, "없는말", size=100).startswith("다")
+
+
+def test_trailing_find_in_my_docs_falls_back():
+    """실측: '… 몇 단계로 나눠 놨었지? 내 문서에서 찾아줘'에 모델이 도구 없이 답함."""
+    from tools.intents import assistant_intent
+    name, args = assistant_intent("고라 권한 단계는 몇 단계로 나눠 놨었지? 내 문서에서 찾아줘")
+    assert name == "search_documents" and args["query"].startswith("고라 권한 단계")
+    assert assistant_intent("보고서 파일 다운로드 폴더에서 찾아줘") is None
+
+
+def test_verb_forms_are_not_missing_words():
+    from tools.doc_search import missing_words
+    texts = ["권한 단계 PERMISSION_LEVEL 0~3 고라"]
+    assert missing_words("고라 권한 단계는 몇 단계로 나눠 놨었지", texts) == []
+    assert missing_words("자기소개서 지원 동기", ["자기소개서 성장 과정"]) == ["지원", "동기"]
+
+
+def test_words_strip_particles():
+    """실측: '단계는'·'단계로'를 그대로 키워드로 찾아 '권한 단계' 조각을 놓침."""
+    from memory.doc_index import _words
+    assert _words("고라 권한 단계는 몇 단계로 나눠 놨었지") == ["고라", "권한", "단계", "나눠", "놨었지"]
+    assert _words("자기소개서에 지원 동기") == ["자기소개서", "지원", "동기"]
+    assert _words("회의록 중에 결정된 거") == ["회의록", "결정된"]

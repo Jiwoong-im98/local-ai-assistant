@@ -1,0 +1,144 @@
+"""내 문서 검색: 글자 꺼내기·조각내기·색인·검색 (임베딩은 가짜)."""
+from __future__ import annotations
+
+import os
+import zipfile
+from pathlib import Path
+
+import pytest
+
+from database.db import open_database
+from database.documents import DocumentRepository
+from memory.doc_index import DocIndex
+from memory.doc_reader import SkipFile, chunk_text, extract_text
+
+
+def make_docx(path: Path, paras: list[str]) -> None:
+    body = "".join(f"<w:p><w:r><w:t>{p}</w:t></w:r></w:p>" for p in paras)
+    xml = ('<?xml version="1.0" encoding="UTF-8"?><w:document xmlns:w="http://schemas.openxmlformats.org/'
+           f'wordprocessingml/2006/main"><w:body>{body}</w:body></w:document>')
+    with zipfile.ZipFile(path, "w") as z:
+        z.writestr("word/document.xml", xml)
+
+
+def make_hwpx(path: Path, paras: list[str]) -> None:
+    body = "".join(f"<hp:p><hp:run><hp:t>{p}</hp:t></hp:run></hp:p>" for p in paras)
+    xml = f'<hs:sec xmlns:hs="urn:hs" xmlns:hp="urn:hp">{body}</hs:sec>'
+    with zipfile.ZipFile(path, "w") as z:
+        z.writestr("Contents/section0.xml", xml)
+        z.writestr("Contents/section1.xml", '<hs:sec xmlns:hs="urn:hs" xmlns:hp="urn:hp"><hp:p><hp:t>둘째 구역</hp:t></hp:p></hs:sec>')
+
+
+def test_extract_formats(tmp_path):
+    (tmp_path / "a.txt").write_text("안녕 메모", encoding="utf-8")
+    (tmp_path / "b.txt").write_bytes("옛날 인코딩".encode("cp949"))
+    make_docx(tmp_path / "c.docx", ["첫 문단", "둘째 문단"])
+    make_hwpx(tmp_path / "d.hwpx", ["한글 문서"])
+    (tmp_path / "e.hwp").write_bytes(b"\xd0\xcf\x11\xe0")
+    assert extract_text(tmp_path / "a.txt") == "안녕 메모"
+    assert extract_text(tmp_path / "b.txt") == "옛날 인코딩"
+    assert extract_text(tmp_path / "c.docx") == "첫 문단\n둘째 문단"
+    assert extract_text(tmp_path / "d.hwpx") == "한글 문서\n둘째 구역"
+    with pytest.raises(SkipFile):
+        extract_text(tmp_path / "e.hwp")
+
+
+def test_chunk_text_limits_and_overlap():
+    text = "\n".join(f"{i}번 문단 " + "가" * 100 for i in range(20)) + "\n" + "나" * 1000
+    chunks = chunk_text(text, size=300, overlap=50)
+    assert all(len(c) <= 300 + 50 + 1 for c in chunks)
+    assert "0번 문단" in chunks[0] and any("19번 문단" in c for c in chunks)
+    assert chunk_text("   \n\n ") == []
+
+
+class Concept:
+    """낱말 → 개념 벡터 (가짜 임베딩)."""
+    model = "fake"
+    AXES = [("예산", "돈", "비용", "budget"), ("여행", "제주", "비행기"), ("운동", "헬스", "러닝")]
+
+    def _v(self, t):
+        v = [float(sum(t.count(w) for w in ws)) for ws in self.AXES] + [0.05]
+        n = sum(x * x for x in v) ** 0.5
+        return [x / n for x in v]
+
+    def embed_query(self, t):
+        return self._v(t)
+
+    def embed_docs(self, ts):
+        return [self._v(t) for t in ts]
+
+
+@pytest.fixture
+def docs(tmp_path):
+    root = tmp_path / "Documents"
+    (root / "sub").mkdir(parents=True)
+    (root / "trip.md").write_text("다음 달 제주 여행 계획: 비행기 예약, 숙소", encoding="utf-8")
+    make_docx(root / "sub" / "plan.docx", ["분기 예산 정리", "마케팅 비용 300만원"])
+    (root / "gym.txt").write_text("헬스 루틴과 러닝 기록", encoding="utf-8")
+    (root / "node_modules").mkdir()
+    (root / "node_modules" / "x.md").write_text("예산 예산", encoding="utf-8")
+    (root / ".hidden").mkdir()
+    (root / ".hidden" / "y.md").write_text("예산", encoding="utf-8")
+    (root / "secret").mkdir()
+    (root / "secret" / "z.md").write_text("예산 비밀", encoding="utf-8")
+    db = open_database(tmp_path / "t.db")
+    idx = DocIndex(DocumentRepository(db), [root], Concept(),
+                   is_allowed=lambda p: "secret" not in p.parts)
+    return root, idx
+
+
+def test_index_and_semantic_search(docs):
+    root, idx = docs
+    stats = idx.refresh()
+    assert stats["files"] == 4 and stats["indexed"] == 3 and stats["skipped"] == 1   # node_modules·숨김은 안 봄
+    hits = idx.search("돈 얼마 쓰기로 했지")
+    assert hits and hits[0].path.endswith("plan.docx") and "비용" in hits[0].text
+    assert idx.search("제주 가는 거")[0].path.endswith("trip.md")
+    assert not any("z.md" in h.path for h in idx.search("비밀 예산"))     # 허용 안 된 파일
+    assert idx.status() == "문서 3개 (3조각)"
+
+
+def test_incremental_refresh_and_removal(docs):
+    root, idx = docs
+    idx.refresh()
+    assert idx.refresh()["indexed"] == 0                         # 안 바뀌면 다시 안 함
+    p = root / "gym.txt"
+    p.write_text("헬스 루틴 바꿈: 여행 가서도 러닝", encoding="utf-8")
+    os.utime(p, (p.stat().st_atime, p.stat().st_mtime + 5))
+    (root / "trip.md").unlink()
+    s = idx.refresh()
+    assert s["indexed"] == 1 and s["removed"] == 1
+    assert all(not h.path.endswith("trip.md") for h in idx.search("제주 여행"))
+
+
+def test_keyword_only_without_embedder(tmp_path):
+    root = tmp_path / "d"
+    root.mkdir()
+    (root / "a.txt").write_text("와이파이 비밀번호는 공유기 아래에", encoding="utf-8")
+    (root / "b.txt").write_text("장보기 목록", encoding="utf-8")
+    idx = DocIndex(DocumentRepository(open_database(tmp_path / "t.db")), [root], None)
+    idx.refresh()
+    hits = idx.search("공유기 어디")
+    assert [Path(h.path).name for h in hits] == ["a.txt"]
+
+
+def test_online_only_files_are_skipped(monkeypatch, docs):
+    import memory.doc_index as m
+    root, idx = docs
+    monkeypatch.setattr(m, "_online_only", lambda st: True)
+    assert idx.scan() == {}
+
+
+def test_only_first_chunks_get_vectors_but_keyword_finds_rest(tmp_path, monkeypatch):
+    import memory.doc_index as m
+    monkeypatch.setattr(m, "EMBED_PER_FILE", 1)
+    root = tmp_path / "d"
+    root.mkdir()
+    long = "\n".join(["예산 이야기 " + "가" * 400] + ["다른 내용 " + "나" * 400] * 3 + ["끝부분에 적은 와이파이 암호 위치"])
+    (root / "long.txt").write_text(long, encoding="utf-8")
+    repo = DocumentRepository(open_database(tmp_path / "t.db"))
+    idx = DocIndex(repo, [root], Concept())
+    s = idx.refresh()
+    assert s["embedded"] == 1 and repo.vector_count("fake") == 1 and repo.counts()[1] >= 4
+    assert "와이파이" in idx.search("와이파이 암호")[0].text           # 벡터 없는 뒤쪽 조각도 키워드로
+    assert idx.search("돈 비용")[0].text.startswith("예산")             # 앞 조각은 의미로

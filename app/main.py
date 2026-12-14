@@ -529,6 +529,24 @@ def build_assistant(cfg: Config, approver: "Callable[[ApprovalRequest], bool] | 
     memory = MemoryManager(MemoryRepository(db), embedder=embedder, vectors=vectors)
     if embedder is not None:   # 임베딩 모델 올리기·기억 벡터 계산을 미리 (첫 대화가 느려지지 않게)
         threading.Thread(target=memory.search_engine.warm, name="memory-warm", daemon=True).start()
+    documents = None
+    if cfg.doc_search:
+        from database.documents import DocumentRepository
+        from memory.doc_index import DocIndex
+        from security.allowlist import Allowlist, PathNotAllowedError
+        allow = Allowlist.default([Path(p.strip()) for p in cfg.extra_file_roots.split(";") if p.strip()])
+
+        def doc_allowed(path: Path) -> bool:
+            try:
+                allow.resolve(str(path))
+                return True
+            except PathNotAllowedError:
+                return False
+
+        # Ollama 임베딩은 대화 모델을 밀어내므로 문서 색인에는 쓰지 않는다 (키워드만)
+        doc_embedder = embedder if getattr(embedder, "model", "").startswith("onnx") else None
+        documents = DocIndex(DocumentRepository(db), allow.roots, doc_embedder, is_allowed=doc_allowed)
+        documents.refresh_in_background(delay_s=20)   # 켜자마자 음성·LLM 준비와 겹치지 않게
     agent = None
     if cfg.tools_enabled:
         from agent.agent import Agent
@@ -567,6 +585,7 @@ def build_assistant(cfg: Config, approver: "Callable[[ApprovalRequest], bool] | 
     assistant = Assistant(client, repo, max_turns=cfg.history_max_turns, num_ctx=cfg.llm_num_ctx, agent=agent,
                           memory=memory, settings=settings, tool_permissions=ToolPermissionRepository(db))
     assistant.timers = timers if agent is not None else None   # 화면·콘솔이 알림을 받는다 (listeners)
+    assistant.documents = documents
     if agent is not None:
         holder["a"] = assistant
         assistant.apply_saved_tool_restrictions()  # 사용자가 꺼 둔 도구·항상 승인 (줄이는 방향만)

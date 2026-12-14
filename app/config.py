@@ -67,6 +67,9 @@ class Config:
     # 의미 기반 기억 검색: 'onnx'(기본, 고라 안에서 CPU로 embeddinggemma int8, 처음 쓸 때 309MB 내려받음)
     # / 'ollama:embeddinggemma'(이 PC에서는 대화 모델을 밀어내 멈춘 적 있음) / ''(끔, 키워드만)
     memory_embed_model: str = "onnx"
+    # 내 문서 검색: 허용 폴더(문서·다운로드·바탕화면 + EXTRA_FILE_ROOTS)의 txt·md·csv·docx·hwpx(+pdf: pypdf 있을 때)를
+    # 백그라운드에서 색인. 읽기만 하고, 내용은 이 PC의 DB에만 둔다.
+    doc_search: bool = True
 
 
 def parse_env_file(path: Path) -> dict[str, str]:

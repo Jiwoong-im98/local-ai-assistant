@@ -45,3 +45,5 @@ pass: spec §15 MVP 14개 항목 충족, 보안 테스트·통합(§11.4)·12분
   안 쓰는 것: cudnn_engines_precompiled(500MB)·cudnn_adv(219MB)·nvrtc(179MB)·cudnn_engines_runtime_compiled(39MB) 등.
 - gora.spec: 6개 + 안전용 cudnn_heuristic만 넣음. 다른 GPU에서 더 필요하면 STT 준비(warm-up)가 실패해 CPU(small)로 자동 전환.
 - 결과: exe 폴더 2.3GB → 1.36GB (nvidia 1.95GB → 1.01GB), 빌드 72초. 새 exe에서 'STT GPU 준비 (large-v3-turbo, 8.8s)' 확인.
+- PDF 지원 포함 다시 빌드 (gora.spec hiddenimports에 pypdf): 새 exe에서 '문서 색인: indexed 18, skipped 3, files 535, embedded 52 (24.4s)',
+  STT GPU 준비 6.7s.

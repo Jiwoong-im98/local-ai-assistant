@@ -32,7 +32,7 @@ for bin_dir in sorted((SITE / "nvidia").glob("*/bin")):
         # voice/stt_engine.nvidia_dll_dirs()가 sys.path 아래 nvidia/*/bin 을 찾는다
         binaries.append((str(dll), f"nvidia/{bin_dir.parent.name}/bin"))
 
-hiddenimports = ["pycaw.pycaw", "comtypes.stream", "PySide6.QtTest"]
+hiddenimports = ["pycaw.pycaw", "comtypes.stream", "PySide6.QtTest", "pypdf"]   # pypdf: 문서 검색이 함수 안에서 불러옴
 
 a = Analysis(
     [str(ROOT / "app" / "gui_main.py")],

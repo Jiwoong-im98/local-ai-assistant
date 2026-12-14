@@ -59,6 +59,8 @@ SETTING_KEYS: dict[str, Callable[[str], Any]] = {
     "window_geometry": _geometry,   # QMainWindow.saveGeometry() base64
     "mic_device": _mic,             # 설정 탭에서 고른 마이크 (빈 값 = 기본 장치)
     "wake_word": _bool,             # "고라야"로 부르기 (계속 듣기, 기본 꺼짐)
+    "frameless": _bool,             # HUD 테두리 없는 창 (기본 켜짐)
+    "close_to_tray": _bool,         # X를 누르면 트레이로 숨기 (기본 켜짐)
 }
 
 

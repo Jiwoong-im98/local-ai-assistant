@@ -367,3 +367,11 @@ def test_wake_word_setting_defaults_off_and_round_trips(db):
     assert s.get("wake_word") is True
     s.set("wake_word", False)
     assert s.get("wake_word") is False
+
+
+def test_window_settings_round_trip(db):
+    from database.settings import SettingsRepository
+    s = SettingsRepository(db)
+    assert s.get("frameless") is None and s.get("close_to_tray") is None   # 저장 전 → 화면에서 기본값(켜짐)
+    s.update({"frameless": False, "close_to_tray": False})
+    assert s.get("frameless") is False and s.get("close_to_tray") is False

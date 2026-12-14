@@ -213,3 +213,19 @@ def test_pdf_text_when_pypdf_installed(tmp_path):
     make_pdf(tmp_path / "r.pdf", "Quarterly budget report 2026")
     assert ".pdf" in supported_exts()
     assert "Quarterly budget report 2026" in extract_text(tmp_path / "r.pdf")
+
+
+def test_missing_words_are_reported():
+    """실측: '지원 동기'가 없는 자기소개서의 성장 과정을 지원 동기처럼 답함 → 없다는 사실을 결과에 넣는다."""
+    from tools.doc_search import missing_words
+    texts = ["자기소개서 성장 과정: 꾸준하게 일하는 가정에서 자람"]
+    assert missing_words("자기소개서 지원 동기", texts) == ["지원", "동기"]
+    assert missing_words("자기소개서에 성장 과정 뭐라고 썼지", texts) == []
+
+
+def test_tool_warns_when_asked_words_absent(docs):
+    from tools.doc_search import DocSearchArgs, make_specs
+    root, idx = docs
+    idx.refresh()
+    r = make_specs(idx)[0].handler(DocSearchArgs(query="여행 숙소 환불 규정"))
+    assert "'환불'" in r.message and "찾지 못했다고 먼저 말하세요" in r.message

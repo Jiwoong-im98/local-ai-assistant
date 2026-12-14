@@ -6,6 +6,7 @@
 from __future__ import annotations
 
 import logging
+import re
 from pathlib import Path
 
 from pydantic import Field
@@ -35,6 +36,26 @@ def display_path(path: str, roots: list[Path]) -> str:
     return p.name
 
 
+_VERBISH = re.compile(r"(?:지|야|줘|해|어|까|니|요|냐|다)$")
+_ASK_WORDS = {"뭐라고", "어떻게", "무엇", "무슨", "뭐였지", "언제", "어디", "누구", "정리", "요약", "찾아줘", "알려줘",
+              "있는지", "썼는지", "적었는지", "얼마", "얼마나"}
+
+
+def missing_words(query: str, texts: list[str]) -> list[str]:
+    """질문의 핵심 낱말 중 어느 발췌(파일 이름 포함)에도 없는 것.
+    실측 (2026-12-14): 자기소개서에 '지원 동기'가 없는데 모델이 성장 과정을 지원 동기처럼 답함 → 없다는 사실을 함께 넘긴다."""
+    from memory.doc_index import _words
+    low = " ".join(texts).lower()
+    out = []
+    for w in _words(query):
+        if w in _ASK_WORDS or (_VERBISH.search(w) and len(w) <= 3):
+            continue
+        stem = w[:-1] if len(w) > 2 and w[-1] in "에의을를이가은는도로와과" else w
+        if w not in low and stem not in low:
+            out.append(w)
+    return out
+
+
 def make_specs(index) -> list[ToolSpec]:
     if index is None:          # 문서 검색 꺼짐 (DOC_SEARCH=false)
         return []
@@ -52,10 +73,18 @@ def make_specs(index) -> list[ToolSpec]:
         for i, h in enumerate(hits, 1):
             r = redact(" ".join(h.text.split())[:EXCERPT_CHARS])
             hidden += r.total
-            lines.append(f"{i}. [{display_path(h.path, index.roots)}] {r.text}")
+            gone = missing_words(a.query, [h.text + " " + Path(h.path).stem])
+            note = f" ※ 이 발췌에는 {'·'.join(repr(w) for w in gone)}이(가) 없음" if gone else ""
+            lines.append(f"{i}. [{display_path(h.path, index.roots)}] {r.text}{note}")
         head = f"내 문서 검색 결과 ({status}):"
         if hidden:
             head += f" 개인정보 {hidden}개는 가렸어요."
+        gone = missing_words(a.query, [h.text + " " + Path(h.path).stem for h in hits])
+        if gone:
+            head += (f"\n주의: {', '.join(repr(w) for w in gone)}이(가) 들어간 부분은 문서에 없었어요. "
+                     "아래는 뜻이 가까운 발췌일 뿐이니, 그 내용은 찾지 못했다고 먼저 말하세요.")
+        elif any(missing_words(a.query, [h.text + " " + Path(h.path).stem]) for h in hits):
+            head += "\n주의: ※ 표시가 붙은 발췌에는 물은 낱말이 없어요. 그 발췌를 물은 내용이라고 답하지 마세요."
         return ToolResult(True, True, head + "\n" + "\n".join(lines),
                           {"files": [display_path(h.path, index.roots) for h in hits]})
 

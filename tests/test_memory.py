@@ -474,3 +474,12 @@ def test_embedder_uses_ipv4_and_cpu():
     from memory.embedder import OllamaEmbedder
     e = OllamaEmbedder("http://localhost:11434/")
     assert e.host == "http://127.0.0.1:11434" and not e.use_gpu
+
+
+def test_make_embedder_setting():
+    from memory.embedder import OllamaEmbedder, OnnxEmbedder, make_embedder
+    assert make_embedder("", "http://localhost:11434") is None
+    assert make_embedder("off", "http://localhost:11434") is None
+    assert isinstance(make_embedder("onnx", "http://localhost:11434"), OnnxEmbedder)   # 만들기만 (모델은 처음 쓸 때 로드)
+    o = make_embedder("ollama:embeddinggemma", "http://localhost:11434")
+    assert isinstance(o, OllamaEmbedder) and o.model == "embeddinggemma" and o.host == "http://127.0.0.1:11434"

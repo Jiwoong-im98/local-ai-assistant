@@ -70,3 +70,12 @@ pass: 재실행 후 설정 복원·기억 CRUD·작업 이력 조회 동작 (단
     임베딩 모델을 API로 내리자(keep_alive 0) 바로 회복.
 - 조치: MEMORY_EMBED_MODEL 기본값 "" (키워드 검색만). 코드는 남겨 둠 (설정하면 켜짐, 실패 시 키워드로 돌아감).
 - 대안 (제안, 미구현): Ollama 대신 프로세스 안에서 작은 ONNX 임베딩 모델 실행 (onnxruntime·tokenizers는 이미 설치됨, 모델 파일 다운로드 필요).
+
+## 의미 검색을 고라 안(ONNX)에서 다시 켬 (2026-12-14, 사용자 요청)
+- memory/embedder.py OnnxEmbedder: embeddinggemma-300m int8 ONNX (309MB, 처음 쓸 때 내려받음), CPU 4스레드. 새 패키지 없음.
+  MEMORY_EMBED_MODEL 기본 'onnx' ('ollama:모델' / '' 끔도 가능). 벡터 캐시는 모델 이름으로 구분.
+- 후보 비교 (같은 기억 20개): embeddinggemma int8 관련 14/18·오답 0/16, multilingual-e5-small int8 4/18 → embeddinggemma.
+- 실측: 질문 1개 0.13~0.14초, 준비(로드+기억 20개) 2.5초(시작할 때 백그라운드). Ollama의 qwen은 계속 올라가 있음(밀려나지 않음).
+- 전체 흐름: 관련 14/18, 상관없는 질문 1/16 ('다음 곡' — 키워드 쪽). 이어지는 말 6/6.
+- 기억 5개 미만 기준 0.34 → 0.36 (ONNX에서 상관없는 질문 1등 최대 0.335). 기억이 적을 때는 보수적이라 '노래 추천해줘'↔'재즈' 같은 약한 연결은 안 잡힘.
+- 테스트 361 통과.

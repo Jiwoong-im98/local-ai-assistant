@@ -72,7 +72,7 @@ class ScoredMemory:
 #   결과: 관련 질문 13/18 찾음, 상관없는 질문 0/16 (키워드만: 6/18, 0/16)
 SIM_THRESHOLD = 0.30
 SIM_GAP = 0.12
-SIM_THRESHOLD_FEW = 0.34
+SIM_THRESHOLD_FEW = 0.36   # ONNX int8 실측: 상관없는 질문 1등 최대 0.335
 FEW_MEMORIES = 5
 SEMANTIC_WEIGHT = 4.0
 RETRY_AFTER_S = 300.0

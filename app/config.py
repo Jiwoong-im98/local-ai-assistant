@@ -51,9 +51,9 @@ class Config:
     permission_level: int = 2            # 0 조회만 / 1 일상 제어 / 2 파일·종료(승인) / 3 고위험(승인)
     extra_file_roots: str = ""           # 문서·다운로드·바탕화면 외에 허용할 폴더 (; 로 구분)
     weather_city: str = "서울"            # 날씨를 물을 때 도시를 말하지 않으면 이 도시
-    # 의미 기반 기억 검색 (Ollama 임베딩 모델). 기본 꺼짐: 이 PC의 Ollama는 모델을 하나만 올려 두어, 임베딩 모델이
-    # 올라오면 대화 모델이 밀려나 다음 답이 5초 늦거나(GPU) 아예 멈췄다(CPU, 2026-12-14 실측). 켜려면 embeddinggemma
-    memory_embed_model: str = ""
+    # 의미 기반 기억 검색: 'onnx'(기본, 고라 안에서 CPU로 embeddinggemma int8, 처음 쓸 때 309MB 내려받음)
+    # / 'ollama:embeddinggemma'(이 PC에서는 대화 모델을 밀어내 멈춘 적 있음) / ''(끔, 키워드만)
+    memory_embed_model: str = "onnx"
 
 
 def parse_env_file(path: Path) -> dict[str, str]:

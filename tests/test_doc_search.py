@@ -227,5 +227,31 @@ def test_tool_warns_when_asked_words_absent(docs):
     from tools.doc_search import DocSearchArgs, make_specs
     root, idx = docs
     idx.refresh()
-    r = make_specs(idx)[0].handler(DocSearchArgs(query="여행 숙소 환불 규정"))
+    r = make_specs(idx)[0].handler(DocSearchArgs(query="여행 환불 규정"))   # 3개 중 2개 없음 → 찾지 못했다고
     assert "'환불'" in r.message and "찾지 못했다고 먼저 말하세요" in r.message
+
+
+def test_exact_phrase_in_unembedded_chunk_beats_vaguely_similar(tmp_path, monkeypatch):
+    """실측: '권한 단계'가 그대로 있는 뒤쪽 조각(벡터 없음)이 뜻만 비슷한 앞 조각에 밀렸음."""
+    import memory.doc_index as m
+    monkeypatch.setattr(m, "EMBED_PER_FILE", 1)
+    root = tmp_path / "d"
+    root.mkdir()
+    body = "\n".join(["예산 개요 " + "가" * 400] + ["다른 이야기 " + "나" * 400] * 2 + ["권한 단계는 0부터 3까지 나뉜다"])
+    (root / "plan.md").write_text(body, encoding="utf-8")
+    (root / "money.md").write_text("돈 비용 예산 정리", encoding="utf-8")
+    idx = DocIndex(DocumentRepository(open_database(tmp_path / "t.db")), [root], Concept())
+    idx.refresh()
+    assert "권한 단계는" in idx.search("권한 단계")[0].text
+
+
+def test_folder_name_counts_and_one_missing_word_is_not_fatal(tmp_path):
+    """실측: '고라'가 폴더 이름(고라_AI비서_문서)에만 있는데 '명시된 내용이 없다'고 답함."""
+    from tools.doc_search import DocSearchArgs, make_specs
+    root = tmp_path / "Desktop"
+    (root / "고라_AI비서_문서").mkdir(parents=True)
+    (root / "고라_AI비서_문서" / "tech.md").write_text("권한 단계는 0 조회만부터 3 고위험까지 네 단계", encoding="utf-8")
+    idx = DocIndex(DocumentRepository(open_database(tmp_path / "t.db")), [root], None)
+    idx.refresh()
+    msg = make_specs(idx)[0].handler(DocSearchArgs(query="고라 권한 단계")).message
+    assert "네 단계" in msg and "주의" not in msg and "※" not in msg

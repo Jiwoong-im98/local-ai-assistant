@@ -39,6 +39,14 @@ REFRESH_EVERY_S = 30 * 60
 ONLINE_ONLY = 0x400000 | 0x40000 | 0x1000   # RECALL_ON_DATA_ACCESS | RECALL_ON_OPEN | OFFLINE
 SIM_MIN = 0.30                   # 이보다 낮은 의미 유사도는 키워드가 맞을 때만
 KEYWORD_W = 0.15
+# 의미 벡터가 없는 조각(파일 앞 3조각 뒤)은 키워드로만 찾는다. 실측 (2026-12-14): 점수를 0.15 × 키워드로만 주니
+# '권한 단계'가 그대로 들어간 조각 15개가 뜻만 비슷한 앞 조각(0.5~0.6)에 모두 밀림 → 키워드 전용 점수를 따로 둔다.
+# 점수 = (의미 유사도 또는 벡터 없으면 0.35) + 0.25 × 키워드 비율 + 보너스
+#   파일 이름에 질문 낱말이 있으면 +0.15 ('자기소개서 지원 동기' → 자기소개서 파일), 이웃 낱말 둘이 붙은 그대로 있으면 +0.10
+KW_ONLY_BASE = 0.35
+KW_W = 0.25
+NAME_BONUS = 0.15
+PHRASE_BONUS = 0.10
 
 
 @dataclass(frozen=True)
@@ -257,14 +265,29 @@ class DocIndex:
                     cand[cid][2] = ratio
                 elif ratio >= 0.5:
                     cand[cid] = [stored[cid], 0.0, ratio]
-        ranked = sorted(cand.values(), key=lambda x: -(x[1] + KEYWORD_W * x[2]))
+        pairs = [f"{a} {b}" for a, b in zip(words, words[1:])]
+
+        def score(item) -> float:
+            c, sim, kw = item
+            base = (sim if sim > 0 else KW_ONLY_BASE) + KW_W * kw
+            stem = Path(c.path).stem.lower()
+            if any(w in stem for w in words):
+                base += NAME_BONUS
+            if pairs:
+                flat = " ".join(c.text.lower().split())
+                if any(p in flat for p in pairs):
+                    base += PHRASE_BONUS
+            return base
+
+        ranked = sorted(cand.values(), key=lambda x: -score(x))
         hits: list[DocHit] = []
         per_file: dict[str, int] = {}
-        for c, sim, kw in ranked:
+        for item in ranked:
+            c = item[0]
             if per_file.get(c.path, 0) >= 2:     # 한 파일이 결과를 다 차지하지 않게
                 continue
             per_file[c.path] = per_file.get(c.path, 0) + 1
-            hits.append(DocHit(c.path, c.text, sim + KEYWORD_W * kw))
+            hits.append(DocHit(c.path, c.text, score(item)))
             if len(hits) >= k:
                 break
         return hits

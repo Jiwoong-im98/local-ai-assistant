@@ -17,3 +17,5 @@ pycaw==20260927                # 시스템 볼륨 (Windows Core Audio). 대안: 
 comtypes==1.5.0
 # Phase 6 GUI — spec §3. Essentials만 (QtWidgets·QtTest 포함, Addons 수백 MB 제외)
 PySide6-Essentials==6.12.1
+# 내 문서 검색 PDF 읽기 (2026-12-14, 사용자 승인). 순수 파이썬·BSD. 대안: PyMuPDF(AGPL·수십 MB), pdfminer(느림). 없으면 PDF만 건너뜀
+pypdf==7.3.1

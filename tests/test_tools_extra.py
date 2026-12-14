@@ -61,6 +61,7 @@ def test_parse_ddg_real_urls_and_skips_ads():
 def test_web_search_tool_marks_unverified_and_handles_offline():
     ok = web_info.web_search(web_info.SearchArgs(query="노벨"), get=lambda u: DDG)
     assert ok.ok and not ok.verified and "1. 노벨 문학상 발표" in ok.message
+    assert "(출처: news.example.com)" in ok.message and "(출처: b.example.com)" in ok.message
 
     def offline(u):
         raise OSError("down")
@@ -233,3 +234,15 @@ def test_weather_alias_jeju():
     urls = []
     r = web_info.make_weather("서울", fake_get(urls))(web_info.WeatherArgs(city="제주도"))
     assert r.ok and "오늘 제주" in r.message and len(urls) == 1
+
+
+def test_screen_text_review_before_sending():
+    seen = []
+    ok = screen_ocr.make_specs(lambda: "메일 kim@example.com\n홍길동 서울시 강남구", review=lambda t: seen.append(t) or True)[0]
+    r = ok.handler(NoArgs())
+    assert r.ok and seen == ["메일 [이메일]\n홍길동 서울시 강남구"]          # 사용자에게는 가린 글을 보여 줌
+    no = screen_ocr.make_specs(lambda: "비밀 회의록", review=lambda t: False)[0].handler(NoArgs())
+    assert not no.ok and "비밀 회의록" not in no.message and "보내지 않기로" in no.message
+    long = screen_ocr.make_specs(lambda: "가" * 3000, review=lambda t: seen.append(t) or True)[0]
+    long.handler(NoArgs())
+    assert seen[-1].endswith("…(뒷부분 생략)") and len(seen[-1]) < 1600

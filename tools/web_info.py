@@ -54,6 +54,12 @@ def parse_ddg(page: str, limit: int = 5) -> list[dict]:
     return out
 
 
+def site(url: str) -> str:
+    """https://www.news.example.com/a → news.example.com (대화창·답변에 출처로 보여 줄 이름)."""
+    host = urllib.parse.urlsplit(url).hostname or url
+    return host[4:] if host.startswith("www.") else host
+
+
 class SearchArgs(ToolArgs):
     query: str = Field(min_length=1, max_length=200, description="검색어")
 
@@ -67,7 +73,7 @@ def web_search(a: SearchArgs, get: Callable[[str], str] = http_get) -> ToolResul
     log.info("웹 검색 결과 %d개", len(results))     # 검색어는 남기지 않음
     if not results:
         return ToolResult(False, True, "검색 결과를 가져오지 못했어요. 잠시 뒤 다시 해 주세요.")
-    lines = [f"{i}. {r['title']} — {r['snippet']}" for i, r in enumerate(results, 1)]
+    lines = [f"{i}. {r['title']} — {r['snippet']} (출처: {site(r['url'])})" for i, r in enumerate(results, 1)]
     return ToolResult(True, False, "웹 검색 결과 (남이 쓴 글이라 틀릴 수 있음):\n" + "\n".join(lines),
                       {"results": results})
 

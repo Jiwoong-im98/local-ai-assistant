@@ -541,15 +541,23 @@ def build_assistant(cfg: Config, approver: "Callable[[ApprovalRequest], bool] | 
 
         extra = [Path(p.strip()) for p in cfg.extra_file_roots.split(";") if p.strip()]
         level = parse_level(cfg.permission_level)
+        from agent.schemas import RiskLevel
         from tools.desktop import TimerManager
         timers = TimerManager()
+        permissions = PermissionManager(approver, timeout_s=cfg.approval_timeout_s)
+
+        def ocr_review(text: str) -> bool:
+            """화면에서 읽은 글(개인정보 가림)을 보여 주고, 고라에게 보낼지 한 번 더 묻는다."""
+            summary = "화면에서 읽은 글을 고라에게 보낼까요? (자동으로 못 가린 이름·주소가 있으면 '취소')\n\n" + text
+            return permissions.request("read_screen_text", RiskLevel.MEDIUM, summary).approved
+
         registry = build_default_registry(Allowlist.default(extra), level, timers=timers,
-                                          weather_city=cfg.weather_city)
+                                          weather_city=cfg.weather_city, ocr_review=ocr_review)
         for spec in memory.tool_specs():  # remember — 권한 단계 검사를 똑같이 거친다
             if allowed(spec.name, level):
                 registry.register(spec)
         holder: dict[str, Assistant] = {}
-        router = ToolRouter(registry, PermissionManager(approver, timeout_s=cfg.approval_timeout_s),
+        router = ToolRouter(registry, permissions,
                             TaskHistoryRepository(db),
                             conversation_id=lambda: holder["a"].current_conversation_id if "a" in holder else None)
         from tools.intents import assistant_intent

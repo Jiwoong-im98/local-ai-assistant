@@ -71,7 +71,13 @@ def run_ocr(source: Path | None = None, timeout: float = 25.0) -> str:
     return base64.b64decode(last[3:]).decode("utf-8")
 
 
-def make_specs(ocr: Callable[[], str] | None = None) -> list[ToolSpec]:
+REVIEW_CHARS = 1500
+
+
+def make_specs(ocr: Callable[[], str] | None = None,
+               review: Callable[[str], bool] | None = None) -> list[ToolSpec]:
+    """review(가린 글) → True면 LLM에 넘긴다. 사용자가 읽은 글을 먼저 보고 보낼지 정한다
+    (이름·주소처럼 정해진 모양이 없는 개인정보는 자동으로 못 가리므로). 없으면 바로 넘김(테스트·콘솔)."""
     reader = ocr or run_ocr
 
     def read_screen_text(_: NoArgs) -> ToolResult:
@@ -83,6 +89,11 @@ def make_specs(ocr: Callable[[], str] | None = None) -> list[ToolSpec]:
             return ToolResult(False, True, "화면에서 글자를 찾지 못했어요.")
         r = redact(text[:MAX_CHARS])
         log.info("화면 글자 읽음: %d자, 가림 %d개", len(text), r.total)     # 내용은 남기지 않음
+        if review is not None:
+            shown = r.text if len(r.text) <= REVIEW_CHARS else r.text[:REVIEW_CHARS] + "\n…(뒷부분 생략)"
+            if not review(shown):
+                log.info("화면 글자: 사용자가 보내지 않기로 함")
+                return ToolResult(False, True, "사용자가 화면 글자를 보내지 않기로 했어요. 화면 내용은 모릅니다.")
         note = f" 개인정보로 보이는 {r.summary()}는 가렸어요." if r.total else ""
         cut = " (앞부분만)" if len(text) > MAX_CHARS else ""
         return ToolResult(True, True, f"화면 글자{cut}:{note}\n{r.text}", {"redacted": r.counts, "chars": len(text)})

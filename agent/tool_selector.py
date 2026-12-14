@@ -40,6 +40,9 @@ GROUPS: dict[str, tuple[set[str], re.Pattern]] = {
               re.compile(r"파일|폴더|문서|다운로드|바탕\s*화면|옮겨|이동|찾아|어디\s*있")),
 }
 GROUP_OF = {name: g for g, (names, _) in GROUPS.items() for name in names}
+_PLAY = re.compile(r"틀어|재생해|들려")
+_BROWSER = re.compile(r"크롬|엣지|웨일|브라우저|인터넷\s*창")
+_APP = GROUPS["app"][1]
 
 
 def _recent_tools(history: list[ChatMessage], turns: int = 1) -> set[str]:
@@ -62,6 +65,9 @@ def select_tools(user_text: str, history: list[ChatMessage] | None = None) -> se
     groups = {g for g, (_, pat) in GROUPS.items() if pat.search(text)}
     if not groups:
         return None
+    if "app" in groups and _PLAY.search(text) and not _APP.search(_BROWSER.sub("", text)):
+        # '크롬에서 유튜브 뮤직으로 ○○ 틀어줘': 브라우저는 음악 도구가 직접 연다. 실측: 모델이 크롬을 먼저 열어(3/3) 창이 두 번 뜸
+        groups.discard("app")
     groups |= {GROUP_OF[n] for n in _recent_tools(history or []) if n in GROUP_OF}
     names = set(ALWAYS)
     for g in groups:

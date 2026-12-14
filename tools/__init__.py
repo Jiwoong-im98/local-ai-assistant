@@ -12,7 +12,7 @@ log = logging.getLogger(__name__)
 
 
 def all_specs(allow: Allowlist | None = None, *, process_ops=None, volume_backend=None, media_sender=None,
-              url_opener=None, song_finder=None, timers=None, clipboard=None, ocr=None,
+              url_opener=None, song_finder=None, timers=None, clipboard=None, ocr=None, ocr_review=None,
               http_get=None, weather_city: str = "서울") -> list[ToolSpec]:
     """만들 수 있는 모든 Tool (권한 단계 필터 전). 백엔드는 테스트에서 가짜로 바꾼다.
 
@@ -41,7 +41,7 @@ def all_specs(allow: Allowlist | None = None, *, process_ops=None, volume_backen
     return [*system_tools.SPECS, *system.make_specs(allow, process_ops), *volume.make_specs(volume_backend),
             *media.make_specs(media_sender), *file_manager.make_specs(allow), *browser.make_specs(url_opener, song_finder),
             *desktop.SYSTEM_SPECS, *clip, *desktop.make_timer_specs(timers),
-            *web_info.make_specs(weather_city, http_get), *screen_ocr.make_specs(ocr)]
+            *web_info.make_specs(weather_city, http_get), *screen_ocr.make_specs(ocr, ocr_review)]
 
 
 def build_default_registry(allow: Allowlist | None = None, level: PermissionLevel = DEFAULT_LEVEL,

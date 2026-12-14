@@ -79,3 +79,14 @@ def test_agent_sends_only_selected_tools_and_keeps_fallback_tool():
     client3 = Client()
     Agent(client3, reg, router=None, tool_selector=lambda t, h: None).run([ChatMessage("user", "x")])
     assert len(client3.tools[0]) == 4
+
+
+@pytest.mark.parametrize("text,app", [
+    ("크롬에서 유튜브 뮤직으로 뉴진스 틀어줘", False),   # 브라우저는 음악 도구가 연다
+    ("엣지로 재즈 틀어줘", False),
+    ("메모장 열고 노래 틀어줘", True),                  # 다른 프로그램도 열어야 함
+    ("크롬 켜줘", True),
+])
+def test_browser_named_in_music_request_drops_app_tools(text, app):
+    names = select_tools(text)
+    assert ("open_application" in names) is app

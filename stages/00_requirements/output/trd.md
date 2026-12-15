@@ -1,7 +1,7 @@
 # TRD — Local AI Assistant
-2026-12-10
+2026-12-15
 
-- 문서 버전: 0.9 (Phase 8 출시 점검 반영)
+- 문서 버전: 1.0 (12-11~14 추가 기능·결정 반영: 호출어, 새 도구, 도구 묶음, 의미 기억 검색, 내 문서 검색, 데이터 위치, exe 1.36GB)
 - 기준: `_config/spec.md` v2.0, `prd.md` v0.1
 - 상세도: **Phase 1~2 = 구현 수준**, Phase 3~8 = 인터페이스 수준 (각 스테이지 진입 시 구체화)
 - 표기: **[제안]** = 명세서에 없는 새 결정. **[확인]** = 설치된 패키지에서 직접 확인한 사실.
@@ -38,7 +38,10 @@ gui (PySide6) ──▶ core ──▶ agent ──▶ llm
 | 5 | tools/*, security/allowlist | 콘솔 |
 | 6 | gui/*, core/event_bus, core/task_manager | `python -m app.main` (GUI 기본, `--console` 옵션) |
 | 7 | memory/long_term_memory, memory/memory_manager | GUI |
-| 8 | 패키징 | `LocalAssistant.exe` |
+| 8 | 패키징 | `Gora.exe` (`build/build.ps1`) |
+| 8 이후 (12-11~14) | voice/wake, tools/web_info·desktop·screen_ocr·doc_search·intents, agent/tool_selector, memory/embedder·doc_index·doc_reader, database/memory_vectors·documents, security/redact, gui/hud·theme·single_instance | GUI·exe |
+
+- 계획과 다른 점: `core/event_bus`, `core/task_manager`는 만들지 않았다 (Bridge가 core 콜백을 Signal로 변환, ADR-19). GUI 진입점은 `python -m app.gui_main`, 콘솔은 `python -m app.main`.
 
 ## 2. 설정 (`app/config.py`)
 
@@ -50,15 +53,22 @@ gui (PySide6) ──▶ core ──▶ agent ──▶ llm
 |---|---|---|
 | `OLLAMA_HOST` | `http://localhost:11434` | |
 | `LLM_MODEL` | `qwen3:4b-instruct-2507-q4_K_M` | Phase 1 실측으로 확정 (ADR-09) |
-| `LLM_NUM_CTX` | `4096` | KV Cache·VRAM 제한 |
+| `LLM_NUM_CTX` | `8192` | 도구 스키마 때문에 첫 요청이 약 5,200토큰이라 4096에서 올림 (VRAM 3.3GB) |
 | `LLM_THINK` | `false` | Qwen3 thinking 모드. 지연 때문에 기본 끔 **[제안]** |
 | `LLM_TEMPERATURE` | `0.7` | 대화용. Tool 선택 시는 0.2 **[제안]** |
 | `LLM_KEEP_ALIVE` | `30m` | 모델 메모리 유지 시간 |
 | `LLM_CONNECT_TIMEOUT_S` | `3` | 서버 연결 |
 | `LLM_READ_TIMEOUT_S` | `120` | 응답 전체 |
 | `HISTORY_MAX_TURNS` | `10` | 프롬프트에 넣는 최근 턴 수 |
-| `DATA_DIR` | `./data` | DB, 로그 |
+| `DATA_DIR` | 소스 실행: `./data`, exe: `%LOCALAPPDATA%\Gora\data` | DB, 로그 (ADR-23) |
 | `LOG_LEVEL` | `INFO` | |
+| `PERMISSION_LEVEL` | `2` | 권한 단계 0~3 (ADR-18). .env 전용, 화면에서 바꿀 수 없음 |
+| `EXTRA_FILE_ROOTS` | (비움) | 문서·다운로드·바탕화면 외 허용 폴더, `;` 구분 |
+| `WEATHER_CITY` | `서울` | 날씨 질문에 도시가 없을 때 |
+| `MEMORY_EMBED_MODEL` | `onnx` | 의미 기억 검색. `onnx`(고라 안 CPU) / `ollama:embeddinggemma` / 빈 값(키워드만) (ADR-27) |
+| `DOC_SEARCH` | `true` | 허용 폴더 문서 색인·내용 검색 (ADR-28) |
+
+- exe의 `.env`는 exe 옆 `.env`가 우선, 없으면 `%LOCALAPPDATA%\Gora\.env`.
 
 ## 3. LLM 계층 (Phase 1 상세)
 
@@ -232,7 +242,14 @@ class Player(Protocol):        def play(self, clip: AudioClip) -> None; def stop
 - 응답은 문장 단위로 합성·재생하고 첫 문장부터 말한다 (`voice/speaker.py`). 첫 조각이 20자를 넘으면 쉼표에서 먼저 끊는다.
 - 시작 시 preload: STT 로드 → LLM 1토큰 → TTS 1회 합성 (순서는 ADR-15).
 - 실측: preload 후 첫 소리 1.3~1.8s (음성 파일 입력, 마이크 미측정).
-- 콘솔 PTT: `/v` 입력으로 녹음 시작, Enter로 끝. 누르고 있는 동안 녹음하는 방식은 Phase 6에서 Qt 키 이벤트로.
+- 콘솔 PTT: `/v` 입력으로 녹음 시작, Enter로 끝. GUI는 F9(또는 🎙 버튼)를 누르고 있는 동안 녹음.
+- 시작 속도 (12-10): STT는 캐시 우선 로딩, STT·LLM·TTS를 동시에 준비 → 음성 준비 15s → 8.2s.
+
+### 5.4 호출어 모드 "고라야" (12-13, `voice/wake.py`, ADR-24)
+- 설정 `wake_word`(기본 꺼짐)를 켜면 마이크를 계속 열고 Silero VAD로 말소리 구간만 잘라 STT에 넘긴다. 인식 결과가 "고라야"(변형 "구라야" 포함)로 시작할 때만 명령으로 처리.
+- "고라야"만 부르면 "네?" 뒤 이어 말하기. 고라가 처리·말하는 중에는 들어온 소리를 버린다 (자기 목소리 반응 방지).
+- 말하는 중 끼어들기: 호출어만 듣는 별도 경로로 "고라야 …"는 끊고 새 명령, "고라야 그만"은 끊기만. F9를 누르면 끊고 바로 녹음.
+- 녹음은 저장하지 않고, 호출어가 아닌 말은 로그에 남기지 않는다.
 
 ## 6. Agent / Tool (Phase 4 상세: `04_agent_tools/output/tool-design.md`)
 
@@ -271,7 +288,14 @@ LLM 응답 (Ollama tool calling: tools=[JSON Schema])
 - ~~Tool 선택이 약하면 2단계 JSON 방식~~ → 불필요. Ollama 기본 tool calling으로 FR-20 18/20 실측 (ADR-16).
 - 구현 반영: `ToolResult`의 판정은 `Outcome` 9종(success/unverified/failed/error/timeout/unknown_tool/invalid_args/denied/cancelled).
   잘못된 인자는 1회 재시도, 같은 호출 반복·거부·중단 뒤에는 도구를 끄고 설명만 받는다. 최대 4라운드.
-- `messages`에는 사용자 입력과 최종 답만 저장하고, Tool 호출은 `task_history`에 저장한다.
+- ~~`messages`에는 사용자 입력과 최종 답만 저장~~ → 도구 호출 과정도 `role='tool'` 행으로 저장 (ADR-22). Tool 실행 기록은 `task_history`에도 남긴다.
+
+### 6.3 도구 묶음 (12-14, `agent/tool_selector.py`, ADR-25)
+- 질문 낱말로 묶음(basic·media·web·timer·clip·app·docs·files)을 골라 그 도구만 모델에 보낸다. `get_current_time`·`get_system_info`·`remember`는 항상 포함.
+- 어느 묶음에도 안 걸리면 전체 도구를 보낸다. 바로 앞 대화에서 쓴 도구의 묶음은 계속 포함 ("다시 해 줘").
+- 묶음은 '보여 줄 도구'만 정한다. 권한·승인 검사는 그대로 ToolRouter가 한다.
+- 실측: 23개 전부 16/20·14/20 → 묶음 19/20·19/20. 속도 차이 없음 (Ollama가 도구 설명을 캐시).
+- 보조 규칙(`tools/intents.py`): "○○ 틀어 줘", "…내 문서에서 찾아 줘"처럼 모델이 자주 놓치는 요청은 코드가 도구 호출을 보충한다. 오늘 날짜를 시스템 프롬프트에 넣고 최근 일 질문은 웹 검색으로 보낸다.
 
 ## 7. PC 제어 (Phase 5 상세: `05_pc_control/output/tool-list.md`)
 
@@ -289,6 +313,19 @@ LLM 응답 (Ollama tool calling: tools=[JSON Schema])
 - allowlist(`security/allowlist.py`): 프로그램 이름 → 절대 경로, 허용 파일 루트 목록. 사용자 설정에서 편집(Phase 7).
 - 경로 검증: `Path.resolve()` 후 허용 루트 하위인지 확인 (심볼릭 링크·`..` 우회 방지).
 - 구현 반영: 권한 단계 `PERMISSION_LEVEL` 0~3 (`security/policy.py`, ADR-18), 보호 폴더·실행 파일 확장자 차단, 종료는 WM_CLOSE, open_application은 창이 보여야 verified, 덮어쓰기·삭제 미지원. YouTube Music은 검색 화면 열기 + 미디어 키 (ytmusicapi 실측 실패로 C 미채택).
+- 12-10 이후: 음악은 유튜브 검색 결과에서 원곡을 골라 재생 화면을 연다 (실패하면 검색 화면). 이미 켜진 크롬은 새 창이 뜨는지 확인하고, 창이 두 번 뜨던 문제를 고쳤다. 음악 요청 실측 42/42.
+
+### 7.1 12-14 추가 도구 (권한 단계는 `security/policy.py`)
+
+| Tool | 단계 | 방식 | 비고 |
+|---|---|---|---|
+| get_weather(city) | 0 | Open-Meteo (키 없음) | 도시 이름이 인터넷으로 나감. 출처 "Open-Meteo 예보" 표시 |
+| web_search(query) | 0 | DuckDuckGo HTML 페이지 읽기 | 공식 API 아님. 결과에 출처 사이트 표시 |
+| get_system_info | 0 | psutil·NVML | "전체 16GB 중 X GB 사용" 꼴 (빗금 표기를 모델이 거꾸로 읽음) |
+| set_timer / set_alarm / list_timers / cancel_timer | 1 (list 0) | 고라 안 타이머 | 고라가 켜져 있는 동안만 (재시작 유지는 사용자가 원치 않음). 알림: 대화창·트레이·목소리 |
+| read_clipboard / copy_to_clipboard | 1 | Win32 클립보드 API (ctypes) | 읽은 글은 개인정보 가림 후 전달 |
+| search_documents(query) | 1 | 허용 폴더 문서 색인 검색 (ADR-28) | 읽기만, 개인정보 가림 |
+| read_screen_text | 2 | Windows 내장 OCR, 고정 PowerShell 스크립트 | 매번 승인. 읽은 뒤 가린 글을 확인 창에 다시 보여 주고, 사용자가 허락해야 AI에 넘김. 화면 그림은 저장하지 않음 (ADR-26) |
 
 ## 8. GUI (Phase 6 상세: `06_gui/output/ui-notes.md`)
 
@@ -296,6 +333,9 @@ LLM 응답 (Ollama tool calling: tools=[JSON Schema])
 - 별도 event_bus 없이 core 콜백(on_token·on_transcript·on_state·`Assistant.tool_listeners`)을 Bridge가 Signal로 변환 → core는 Qt 비의존 (ADR-05 유지).
 - 승인 요청: core가 `ApprovalRequest` 이벤트 발행 → GUI 다이얼로그 → `threading.Event`로 응답 전달.
 - 이벤트 목록(초안): `state_changed`, `token`, `message_done`, `transcript`, `tool_started`, `tool_finished`, `approval_requested`, `error`.
+- HUD 개편 (12-10 1차, 12-14 2차, `gui/hud.py`·`gui/theme.py`): 자비스 스타일 어두운 화면, 고라 얼굴 둘레 소리 파형(스피커 `Player.level`·마이크·호출어 대기), 테두리 없는 창(헤더 끌기·가장자리 크기 조절), 트레이 상주(X = 트레이로 숨기). 설정 `frameless`·`close_to_tray` 기본 켜짐.
+- 승인 창: 화면에서 읽은 글처럼 긴 내용은 스크롤 상자로 보여 준다.
+- 한 번만 실행 (`gui/single_instance.py`, ADR-29): 두 번째 실행은 QLocalServer로 기존 고라에 고정 문자열 'show'만 보내 창을 띄우고 끝난다.
 
 ## 9. 기억·설정 (Phase 7 상세: `07_memory/output/memory-design.md`)
 
@@ -309,7 +349,9 @@ task_history(...)                                           -- Phase 4 (002)
 - 초안과 다른 점: `memories.tags/source_message_id` → `source/last_used_at/use_count`, `tool_permissions.risk_override` → `always_ask`(올리기만 가능).
 - **권한 단계·허용 폴더는 DB·화면에 저장하지 않는다** (.env 전용). 도구별 제한은 끄기·항상 확인 등 줄이는 방향만.
 - 기억 저장은 `remember` 도구(1단계). 이번 사용자 말에 명시 요청 표현이 없거나 민감 정보면 코드에서 거부.
-- 기억 검색: 조사 떼기 + 불용어 + 부분 문자열 키워드 매칭, 최대 3개 (ADR-20). 임베딩 검색은 필요성이 확인되면 제안.
+- 기억 검색: 조사 떼기 + 불용어 + 부분 문자열 키워드 매칭, 최대 3개 (ADR-20). 12-14부터 의미 검색 점수를 더한다 (ADR-27).
+- 12-14 이후 스키마 (schema version 6): `004_memory_vectors` (기억 벡터 캐시), `005_documents` (문서 파일·조각·벡터), `006_doc_chunk_version` (`doc_files.version`, 조각 방식이 바뀌면 다시 색인).
+- 허용 설정 키 추가: `mic_device`, `wake_word`(기본 꺼짐), `frameless`, `close_to_tray`(기본 켜짐).
 - 관련 기억은 이번 사용자 말 뒤에 참고 글로 붙여 LLM 요청에만 쓴다. DB·다음 턴 문맥에는 넣지 않음 (ADR-21).
 - `args_json`에는 비밀값을 넣지 않는다 (Tool 인자에 비밀값이 오지 않도록 설계). 기억 내용은 로그에 남기지 않는다.
 
@@ -330,6 +372,8 @@ task_history(...)                                           -- Phase 4 (002)
 - 모든 Tool 인자 Pydantic 검증. 경로는 resolve 후 루트 검사.
 - 위험 작업 승인 전 실행 0건을 테스트로 보장.
 - `.env`·DB·로그는 git 제외 (`.gitignore` 반영됨).
+- 밖에서 들어온 글(화면 OCR·클립보드·문서 발췌)은 `security/redact.py`로 주민번호·카드·계좌·여권·전화번호·이메일·비밀번호 등 정해진 모양을 `[종류]`로 가린 뒤 LLM에 넘긴다. 완벽하지 않아서 화면 읽기는 매번 승인한다.
+- 인터넷으로 나가는 것은 날씨 도시 이름, 웹 검색어, 모델 내려받기(처음 1회)뿐이다.
 
 ## 11. 테스트 전략
 
@@ -369,9 +413,11 @@ Phase 1 필수 테스트:
 | sounddevice 0.5.6, soundfile 0.14 | 3 | 녹음·재생, WAV | pyaudio |
 | nvidia-cublas-cu12, nvidia-cudnn-cu12 | 3 | CUDA Toolkit 없이 GPU STT | CUDA Toolkit 설치, 또는 CPU만 |
 | pycaw 20260927 / comtypes 1.5 | 5 | 볼륨 제어, 설정 후 값 다시 읽기 (MIT) | comtypes로 COM 직접 작성, nircmd(비권장) |
-| playwright | 5 | spec §3 | 미디어 키만 사용 |
+| ~~playwright~~ | 5 | 쓰지 않음 (유튜브 검색 + 브라우저 열기로 대체) | — |
 | PySide6-Essentials 6.12 | 6 | spec §3 (QtWidgets·QtTest만, Addons 제외) | 전체 PySide6 (수백 MB 추가) |
-| pyinstaller | 8 | spec §3 | — |
+| pyinstaller 6.22 | 8 | spec §3 | — |
+| pypdf 7.3.1 | 12-14 | 내 문서 검색의 PDF 읽기 (사용자 승인) | PyMuPDF(AGPL), pdfminer(느림) |
+| (onnxruntime 1.32, tokenizers 0.23) | 12-14 | 의미 기억·문서 검색 embeddinggemma int8. 새 설치 없음 (음성 엔진이 함께 설치) | Ollama 임베딩 (대화 모델을 밀어냄) |
 
 ## 14. 결정 기록 (ADR)
 
@@ -393,22 +439,28 @@ Phase 1 필수 테스트:
 | ADR-14 | TTS Supertonic 3 (CPU), Windows Heami 대체. Qwen3-TTS 기각 | 0.8~1.0s/짧은 문장, CER 1.1%. Qwen3-TTS는 LLM과 VRAM 6.06/6.14GB, RTF 2.7 | 확정 |
 | ADR-21 | 관련 기억은 시스템 프롬프트가 아니라 사용자 말 뒤에 참고 글로 | 4B 모델이 시스템 프롬프트의 기억을 말로 되풀이하고 도구를 안 부름 (S7 재즈 검색 약 5/10 → 7~9/10) | 확정 |
 | ADR-22 | 도구 호출 과정을 messages에 `role='tool'` 행(JSON: 이름·인자·결과)으로 저장하고 문맥에서 tool_call + tool 메시지로 복원 | 사용자 말·최종 답만 저장하면 후속 명령("조금 더 올려줘")에서 도구 없이 '했다'고 답함 0/15 → 15/15. 목록 메시지 수는 user·assistant만 | 확정 |
-| ADR-23 | 패키징은 PyInstaller onedir, 모델 미포함, `.env`·`data/`는 exe 옆 | onefile은 실행마다 수 GB 압축 해제. 결과 2.3GB (CUDA DLL 대부분) | 확정 |
+| ADR-23 | 패키징은 PyInstaller onedir, 모델 미포함. ~~`.env`·`data/`는 exe 옆~~ → 데이터는 `%LOCALAPPDATA%\Gora\data` (12-14) | onefile은 실행마다 수 GB 압축 해제. exe 옆 data는 다시 빌드할 때 PyInstaller가 지움(실측). 크기 2.3GB → 1.36GB (실제로 올라온 CUDA DLL만 포함) | 확정 |
 | ADR-20 | 기억 검색은 FTS5 대신 파이썬 키워드 매칭 | unicode61은 조사 붙은 말 불일치, trigram은 2글자 단어 검색 불가. 기억 수백 개 이하라 성능 문제 없음 | 확정 |
 | ADR-19 | GUI 워커는 Python threading 데몬 스레드 (QRunnable 미사용) | core가 threading 기반, 창 닫은 뒤 QRunnable Signal 오류 확인. 대기 중 QTest.qWait는 GIL 점유로 워커를 굶기므로 테스트에서 쓰지 않음 | 확정 |
 | ADR-18 | 권한 단계(0 조회·1 일상·2 파일/종료·3 고위험, 기본 2): 단계 밖 Tool은 등록하지 않음. 보호 폴더·실행 파일은 단계와 무관하게 차단 | 사용자 요청(음성으로 권한 위임 시 깊이 제한) | 확정 |
 | ADR-16 | Ollama 기본 tool calling 사용 (2단계 JSON 방식 미채택) | 기본 모델이 `tools`를 지원하고 대화/작업 구분 18/20, 인자 추출 정확 (04 tool-design.md) | 확정 |
 | ADR-17 | 승인은 기본 거부 (콜백 없음·60초 무응답·오류 → 거부), 위험도는 올리기만 허용 | FR-23, spec §6.2 | 확정 |
-| ADR-15 | GPU STT는 시간 제한 워밍업 후 사용, preload는 STT→LLM→TTS 순서 | DLL 누락 시 GPU 인코딩이 오류 없이 멈춤(평가 중 실측). Whisper 로드 직후 첫 LLM 호출 +2.1s | 확정 |
+| ADR-15 | GPU STT는 시간 제한 워밍업 후 사용, preload는 STT→LLM→TTS 순서 | DLL 누락 시 GPU 인코딩이 오류 없이 멈춤(평가 중 실측). Whisper 로드 직후 첫 LLM 호출 +2.1s | 확정 (12-10: 캐시 우선 로딩·동시 준비로 15s → 8.2s) |
+| ADR-24 | 호출어 "고라야"는 계속 듣기 + VAD 구간 + STT 결과 앞부분 비교, 기본 꺼짐 | 별도 호출어 모델 없이 기존 Whisper·Silero 재사용. 처리·말하는 중 소리는 버림 | 확정 (실제 목소리 확인은 사용자 대기) |
+| ADR-25 | 질문 낱말로 도구 묶음만 보냄, 안 걸리면 전체 | 23개 전부 14~16/20 → 19/20. 권한 검사는 그대로 | 확정 |
+| ADR-26 | 화면 글자 읽기는 2단계 + 매번 승인 + 개인정보 가림 + 보내기 전 사용자 확인 | 화면에는 무엇이 있을지 모름. 가림 규칙은 정해진 모양만 찾음 | 확정 |
+| ADR-27 | 의미 기억 검색은 embeddinggemma ONNX int8을 고라 안 CPU로 (키워드 점수와 합산) | Ollama 임베딩은 이 PC에서 대화 모델을 밀어내 멈춤(실측). 검색 0.14s, 찾기 14/18. multilingual-e5-small 4/18 | 확정 |
+| ADR-28 | 내 문서 검색: 허용 폴더 txt·md·csv·docx·hwpx·pdf 색인. 글자 먼저 저장하고 파일마다 앞 3조각만 벡터. 점수 = 의미 + 키워드 + 파일 이름 + 붙은 낱말 + 제목 + 빈도 | 514개 첫 색인 331s, 검색 0.2s. 조각 앞 `[제목]`, 조각 방식 버전으로 다시 색인. 물은 낱말이 없는 발췌는 '없음' 표시 (실제 모델 14/14) | 확정 |
+| ADR-29 | 고라는 한 번만 실행 (QLocalServer, 고정 문자열 'show') | 트레이에 숨은 채 다시 실행하면 둘이 떠서 마이크·색인이 두 번 돔 | 확정 |
 
 ## 15. 미결 기술 사항
 
 1. ~~기본 모델~~ → ADR-09로 확정
 2. ~~한국어 TTS 엔진~~ → ADR-14 (음색은 사용자 청취 후 `TTS_VOICE`로 조정)
 3. ~~STT 모델 크기~~ → ADR-13
-4. YouTube Music 제어 방식 — C(ytmusicapi) 승인됐으나 실측 0/4로 미채택, A(검색 화면+미디어 키) 유지. 자동 재생은 B(Playwright) 재검토
+4. ~~YouTube Music 제어 방식~~ → 유튜브 검색으로 원곡을 골라 재생 화면 열기 (ytmusicapi 실측 0/4, Playwright 미사용)
 5. ~~2단계 JSON 방식 전환 여부~~ → ADR-16 (불필요)
-6. PTT 전역 단축키 구현 방식 — 콘솔은 `/v`+Enter로 확정, GUI 방식은 Phase 6
+6. ~~PTT 단축키~~ → 콘솔 `/v`+Enter, GUI F9 (창이 포커스일 때). 전역 단축키는 남은 개선 후보
 
 ## 변경 이력
 
@@ -423,3 +475,4 @@ Phase 1 필수 테스트:
 | 0.7 | 2026-12-10 | Phase 6 반영: §8 구현, ADR-19, PySide6-Essentials |
 | 0.8 | 2026-12-10 | Phase 7 반영: §9 구현, ADR-20·21 |
 | 0.9 | 2026-12-10 | Phase 8 반영: ADR-22(도구 기록 저장)·23(패키징), 출시 점검 결과 08 release-report.md |
+| 1.0 | 2026-12-15 | 12-11~14 반영: 호출어 §5.4, 도구 묶음 §6.3, 새 도구 §7.1, HUD·한 번만 실행 §8, 스키마 6 §9, 개인정보 가림 §10.3, pypdf §13, ADR-23 수정·24~29 |

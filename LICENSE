@@ -22,10 +22,9 @@ SOFTWARE.
 
 ---
 
-Exception: the GORA character images in `gui/assets/gora/` (including the
-app icon) are NOT covered by the MIT License above. All rights reserved by
-the copyright holder; do not reuse them outside this project without
-permission.
+Note: the GORA character images in `gui/assets/gora/` (including the app
+icon) were generated with ChatGPT (OpenAI image generation). No copyright is
+claimed in them; they may be used freely, subject to OpenAI's Terms of Use.
 
 Third-party models, libraries and services used by this software keep their
 own licenses. See THIRD_PARTY_NOTICES.md.

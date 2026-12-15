@@ -19,6 +19,10 @@ _CLIP_WRITE = re.compile(r"(복사해\s*줘|넣어\s*줘|붙여)")
 _TIMER = re.compile(r"(?:(\d+)\s*시간)?\s*(?:(\d+)\s*분)?\s*(?:(\d+)\s*초)?\s*(?:뒤|후|있다가)에?\s*"
                     r"(?:좀\s*)?(?:알려|깨워|불러|말해)")
 
+# '…기억해줘' — 실측(12-15): 모델이 remember 없이 "기억했어요"라고만 답함(저장 0). 저장 부탁이면 remember를 보충.
+# 저장할지는 remember 도구가 다시 검사한다 (명시 요청·민감 정보, memory/memory_manager.py).
+_REMEMBER = re.compile(r"[,.\s]*(?:이거\s*|이것\s*|그거\s*)?(?:꼭\s*)?(?:기억\s*해\s*(?:줘|둬|놔|주세요|줄래)|외워\s*(?:줘|둬|놔)?|"
+                       r"잊지\s*(?:마|말아\s*줘)|메모\s*해\s*(?:줘|둬))[.!~\s]*$")
 # '타이머 꺼 줘' — 실측(12-15): 모델이 목록만 보고 '껐다'고 답함 → 끄기 요청은 cancel_timer를 꼭 보이게·보충
 _TIMER_CANCEL = re.compile(r"(타이머|알람).{0,10}(꺼|끄|취소|없애|지워|그만|멈춰)")
 # '밖에 추워?' — 실측(12-15): 날씨 도구 없이 되물음. 날씨·기온을 묻는 말이면 기본 도시 날씨
@@ -86,6 +90,11 @@ def assistant_intent(text: str) -> tuple[str, dict] | None:
         h, mi, s = (int(g or 0) for g in m.groups())
         if 0 < h * 3600 + mi * 60 + s <= 24 * 3600:
             return "set_timer", {"hours": h, "minutes": mi, "seconds": s}
+    m = _REMEMBER.search(t)
+    if m:
+        content = t[:m.start()].strip(" ,.")
+        if len(content) >= 2:
+            return "remember", {"content": content}
     if _TIMER_CANCEL.search(t):
         return "cancel_timer", {}
     if _WEATHER.search(t) and not _WEATHER_NOT.search(t):

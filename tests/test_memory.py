@@ -307,8 +307,12 @@ def _real_assistant(db, opened):
     for spec in memory.tool_specs():
         reg.register(spec)
     router = ToolRouter(reg, PermissionManager(lambda r: False, timeout_s=2), TaskHistoryRepository(db))
-    return Assistant(client, ConversationRepository(db), max_turns=10, num_ctx=4096,
-                     agent=Agent(client, reg, router), memory=memory)
+    # 앱과 같은 구성 (12-15): 문맥 크기·도구 묶음·보조 규칙. 4096 + 도구 전부로는 도구 스키마만 5천 토큰이라 규칙이 잘림
+    from agent.tool_selector import select_tools
+    from tools.intents import assistant_intent
+    return Assistant(client, ConversationRepository(db), max_turns=10, num_ctx=load_config().llm_num_ctx,
+                     agent=Agent(client, reg, router, intent_fallback=assistant_intent, tool_selector=select_tools),
+                     memory=memory)
 
 
 @pytest.mark.integration

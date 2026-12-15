@@ -273,3 +273,14 @@ def test_system_prompt_has_name_and_copy_rule():
     from llm.prompt_manager import DEFAULT_SYSTEM_PROMPT, TOOL_RULES
     assert "고라" in DEFAULT_SYSTEM_PROMPT
     assert "그대로 옮" in TOOL_RULES
+
+
+def test_intent_remember_request():
+    """실측(12-15): '…기억해줘'에 모델이 도구 없이 '기억했어요'라고만 답함 → 저장 부탁이면 remember 보충."""
+    from tools.intents import assistant_intent
+    assert assistant_intent("나 아침엔 재즈 듣는 거 좋아해, 기억해줘") == ("remember", {"content": "나 아침엔 재즈 듣는 거 좋아해"})
+    assert assistant_intent("내 생일은 5월 3일이야 꼭 기억해 줘!") == ("remember", {"content": "내 생일은 5월 3일이야"})
+    assert assistant_intent("차 번호 12가 3456 외워 둬") == ("remember", {"content": "차 번호 12가 3456"})
+    for not_save in ["내 생일 기억해?", "기억나?", "기억해 줘", "최근에 기억한 거 알려줘"]:
+        hit = assistant_intent(not_save)
+        assert hit is None or hit[0] != "remember", not_save

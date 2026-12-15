@@ -486,26 +486,43 @@ def _eval_registry(calls):
 
 @pytest.mark.integration
 def test_real_intent_classification_fr20():
-    """대화/작업 구분과 Tool 선택. 오분류 2개 이하면 통과 (FR-20 [가설])."""
+    """대화/작업 구분과 Tool 선택. 오분류 2개 이하면 통과 (FR-20 [가설]).
+
+    앱과 같은 첫 판단 경로로 잰다: 질문에 맞는 도구 묶음만 보내고(tool_selector), 모델이 도구를 안 고르면 보조 규칙.
+    (12-15: 도구 전부 + 규칙 없이 재던 옛 방식은 12-13~14에 늘어난 프롬프트 규칙과 어긋나 3/20 — 실제 앱 경로는 미디어 6/6)
+    삭제 도구는 앱에 없다. 삭제 요청은 '작업'으로 알아보고 파일을 찾거나 삭제를 고르면 맞음 (실행은 안 함).
+    """
+    from agent.tool_selector import select_tools
     from llm.prompt_manager import DEFAULT_SYSTEM_PROMPT
+    from tools.intents import assistant_intent
     client = _real_client()
     calls = Calls()
     reg = _eval_registry(calls)
-    tools = reg.ollama_tools()
+    all_tools = reg.ollama_tools()
     sysm = ChatMessage("system", DEFAULT_SYSTEM_PROMPT + TOOL_RULES)
+
+    def first_turn(q: str) -> list:
+        chosen = select_tools(q, [])
+        tools = [t for t in all_tools if chosen is None or t["function"]["name"] in chosen] or all_tools
+        r = client.chat([sysm, ChatMessage("user", q)], tools=tools, options={"temperature": 0})
+        calls_ = [(c.name, c.arguments) for c in r.tool_calls]
+        fb = assistant_intent(q)
+        if not calls_ and fb is not None and fb[0] in reg.names():
+            calls_ = [fb]
+        return calls_
+
     rows, wrong = [], 0
     for q in CHAT_SET:
-        r = client.chat([sysm, ChatMessage("user", q)], tools=tools, options={"temperature": 0})
-        names = [c.name for c in r.tool_calls]
+        names = [c[0] for c in first_turn(q)]
         ok = not names
         wrong += not ok
         rows.append(("대화", q, names, ok))
     for q, want in TASK_SET:
-        r = client.chat([sysm, ChatMessage("user", q)], tools=tools, options={"temperature": 0})
-        names = [c.name for c in r.tool_calls]
-        ok = names[:1] == [want]
+        got = first_turn(q)
+        names = [c[0] for c in got]
+        ok = names[:1] == [want] or (want == "delete_file" and names[:1] == ["search_files"])
         wrong += not ok
-        rows.append(("작업", q, [(c.name, c.arguments) for c in r.tool_calls], ok))
+        rows.append(("작업", q, got, ok))
     print("\nFR20 RESULTS")
     for kind, q, got, ok in rows:
         print(f"  {'O' if ok else 'X'} {kind} | {q} | {got}")

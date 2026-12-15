@@ -2,12 +2,14 @@
 
 > 노트북 한 대(RTX 3060 6GB) 안에서 듣고, 생각하고, 말하고, PC를 다루는 Windows 개인 비서.
 > 대화 내용과 문서는 PC 밖으로 나가지 않으며, AI가 할 수 있는 일은 **권한 단계**로 제한했습니다.
+>
+> 🔧 **계속 개선 중:** 1차 완성(2026-12-15) 뒤에도 매일 실제로 쓰면서 발견한 문제를 측정하고 고쳐 나가고 있습니다.
 
 <p align="center"><img src="images/main.png" width="860" alt="고라 메인 화면: 날씨와 메모리를 묻고 도구 결과와 함께 답한 대화"></p>
 
 | 항목 | 내용 |
 |---|---|
-| 기간 | 2026-12-10 ~ 2026-12-15 (사이드 프로젝트, 1인), 이후 실사용 점검 중 |
+| 기간 | 2026-12-10 ~ 현재 (사이드 프로젝트, 1인) · 1차 완성 2026-12-15, 이후 실사용하며 계속 개선 중 |
 | 분야 | 로컬 LLM 에이전트, 음성 인터페이스, 데스크톱 앱 |
 | 스택 | Python 3.11 · Ollama(qwen3 4B) · faster-whisper · Supertonic TTS · ONNX Runtime · PySide6 · SQLite · PyInstaller |
 | 규모 | 앱 코드 약 10,100줄, 테스트 약 5,500줄 (자동 테스트 406개), 커밋 69개 |
@@ -42,19 +44,7 @@
 
 ## 3. 구조
 
-```mermaid
-flowchart LR
-    MIC[마이크] --> VAD[Silero VAD] --> STT["faster-whisper<br/>large-v3-turbo (GPU)"]
-    STT --> AS[Assistant<br/>대화·기억 관리]
-    GUI[PySide6 HUD] <--> AS
-    AS --> AG[Agent<br/>도구 묶음 선택 + 보조 규칙]
-    AG <--> LLM["Ollama qwen3 4B (GPU)"]
-    AG --> RT[ToolRouter<br/>인자 검증 · 권한 단계 · 승인]
-    RT --> TOOLS[도구 24개<br/>PC 제어 · 웹 · OCR · 문서 검색 …]
-    AS --> MEM["기억·문서 색인<br/>ONNX embeddinggemma (CPU)"]
-    AS --> DB[(SQLite)]
-    AS --> TTS[Supertonic TTS] --> SPK[스피커]
-```
+<p align="center"><img src="images/architecture.svg" width="860" alt="구조도: 마이크→VAD→음성 인식→Assistant, Assistant↔화면, Assistant→Agent↔Ollama, Agent→ToolRouter(검증·권한·승인)→도구 24개, Assistant→기억·문서 색인·SQLite·TTS→스피커"></p>
 
 - **GPU 6GB를 나눠 쓰기:** LLM(3.3GB)과 음성 인식은 GPU에, 임베딩과 TTS는 CPU에 둡니다.
 - **모든 도구 호출은 `ToolRouter`를 거칩니다:** 등록 여부 확인 → Pydantic 인자 검증 → 권한 단계 → (위험하면) 사용자 승인 → 실행 → 이력 기록.
@@ -127,6 +117,7 @@ AI가 PC를 고장 내지 않도록, 말로 부탁하는 대신 **코드로** �
   - .hwp(옛 한글)와 스캔 이미지 PDF는 읽지 않습니다.
 - **다음 단계**
   - 실사용 점검(2026-12-15~)을 마치면 v1.0
+  - 실사용에서 나온 문제는 같은 방식(측정 → 원인 → 조치 → 결과)으로 계속 고치고, 이 문서에 반영합니다
   - 호출어 감지를 경량 모델로 바꾸기 (지금은 음성 인식으로 '고라야'를 찾음)
 
 ---

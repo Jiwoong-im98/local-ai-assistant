@@ -8,6 +8,8 @@
 
 AI까지 전부 노트북 한 대(GPU 6GB) 안에서 돌린다. 대화·문서는 PC 밖으로 나가지 않고, AI가 할 수 있는 일은 **권한 단계**로 코드에서 막는다.
 
+🔧 **계속 개선 중** — 1차 완성(2026-12-15) 뒤에도 실제로 쓰면서 나온 문제를 측정하고 고쳐 나가고 있다.
+
 ![Python](https://img.shields.io/badge/Python_3.11-3776AB?style=flat-square&logo=python&logoColor=white)
 ![Ollama](https://img.shields.io/badge/Ollama-000000?style=flat-square&logo=ollama&logoColor=white)
 ![Whisper](https://img.shields.io/badge/faster--whisper-412991?style=flat-square&logo=openai&logoColor=white)

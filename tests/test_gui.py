@@ -814,3 +814,26 @@ def test_second_launch_shows_existing_window(qapp):
     assert shown == [1]
     srv.server.close()
     assert server_name("Kim") == server_name("kim") != server_name("lee")
+
+
+def test_assistant_links_are_clickable_and_short(qapp):
+    """12-15 실사용: 말풍선이 글자만 보여서 200자 기사 주소를 복사하다 400 오류 → 누르는 링크로."""
+    import html
+    from PySide6.QtWidgets import QLabel
+    from gui.chat_widget import Bubble, link_display
+    url = "https://news.google.com/rss/articles/CBMiAAA_bb-c?oc=5"
+    raw = f"1. 응원봉 전시 (연합뉴스)\n   링크: [{url}]({url})\n2. 원문: {url}.\n<b>굵게</b> 아님"
+    b = Bubble(raw, "assistant")
+    assert b.text() == raw                                    # 원래 글은 그대로 (저장·이어 붙이기)
+    assert b.textFormat() == Qt.TextFormat.RichText and b.openExternalLinks()
+    shown = QLabel.text(b)
+    assert shown.count(f'href="{html.escape(url, quote=True)}"') == 2 and "🔗 열기 (news.google.com)" in shown
+    assert "&lt;b&gt;굵게&lt;/b&gt;" in shown                 # 다른 글은 HTML로 해석하지 않음
+    assert url not in link_display(raw)[1]                    # 너비 계산은 짧은 이름으로
+    assert link_display("javascript:alert(1) 그냥 글") is None
+    b.append(" 더")                                            # 스트리밍 이어 붙이기
+    assert b.text() == raw + " 더"
+    plain = Bubble("링크 없는 답", "assistant")
+    assert plain.textFormat() == Qt.TextFormat.PlainText
+    user = Bubble(f"이거 열어 {url}", "user")                  # 사용자 말풍선은 글자 그대로
+    assert user.textFormat() == Qt.TextFormat.PlainText

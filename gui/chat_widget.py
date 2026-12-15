@@ -1,6 +1,10 @@
 """대화 화면: 말풍선 목록 + 입력창 (FR-60, FR-03 스트리밍)."""
 from __future__ import annotations
 
+import html
+import re
+from urllib.parse import urlsplit
+
 from PySide6.QtCore import Qt, QTimer, Signal
 from PySide6.QtGui import QKeyEvent
 from PySide6.QtWidgets import (QFrame, QHBoxLayout, QLabel, QPlainTextEdit, QPushButton, QScrollArea,
@@ -23,6 +27,48 @@ FONT = {"user": ("body", 14), "assistant": ("body", 14), "tool": ("mono", 12), "
         "info": ("hud", 12)}
 
 
+# 답 속 링크를 누를 수 있게 (12-15 실사용: 글자만 보여서 200자 기사 주소를 복사하다 400 오류).
+# http/https만 링크로 만들고 나머지 글은 그대로(이스케이프) 보여 준다.
+_MD_LINK = re.compile(r"\[([^\]\n]{0,200})\]\((https?://[^)\s]+)\)")
+_BARE = re.compile(r"https?://[^\s<>\"'\])]+")
+
+
+def _label(url: str) -> str:
+    host = urlsplit(url).netloc.removeprefix("www.")
+    return f"🔗 열기 ({host})"
+
+
+def link_display(text: str) -> tuple[str, str] | None:
+    """링크가 있으면 (화면용 HTML, 너비 계산용 글자) — 없으면 None."""
+    if "http" not in text:
+        return None
+    out, plain, pos = [], [], 0
+    pattern = re.compile(_MD_LINK.pattern + "|" + _BARE.pattern)
+    for m in pattern.finditer(text):
+        before = text[pos:m.start()]
+        out.append(html.escape(before)); plain.append(before)
+        if m.group(2):                                   # [글](주소)
+            url, label = m.group(2), m.group(1).strip()
+            if not label or label.startswith("http") or label in ("링크", "기사 링크", "🔗 링크"):
+                label = _label(url)
+        else:
+            url = m.group(0).rstrip(".,;:!?")
+            label = _label(url)
+            before_tail = m.group(0)[len(url):]
+            out.append(f'<a href="{html.escape(url, quote=True)}" style="color:{T.CYAN}">{html.escape(label)}</a>'
+                       + html.escape(before_tail))
+            plain.append(label + before_tail)
+            pos = m.end()
+            continue
+        out.append(f'<a href="{html.escape(url, quote=True)}" style="color:{T.CYAN}">{html.escape(label)}</a>')
+        plain.append(label)
+        pos = m.end()
+    out.append(html.escape(text[pos:])); plain.append(text[pos:])
+    if pos == 0 and len(out) == 1:
+        return None
+    return "".join(out).replace("\n", "<br>"), "".join(plain)
+
+
 class Bubble(QLabel):
     def __init__(self, text: str, kind: str) -> None:
         super().__init__(text)
@@ -40,7 +86,7 @@ class Bubble(QLabel):
         self.setStyleSheet(f"background:{bg}; color:{fg}; border-radius:2px; padding:{pad}; {border}")
         self.setSizePolicy(QSizePolicy.Policy.Preferred, QSizePolicy.Policy.Minimum)
         self.limit = self.MAX_WIDTH
-        self._fit()
+        self.setText(text)
 
     MAX_WIDTH = 620
 
@@ -50,8 +96,23 @@ class Bubble(QLabel):
         self._fit()
 
     def setText(self, text: str) -> None:  # noqa: N802
-        super().setText(text)
+        self._raw = text
+        shown = link_display(text) if self.kind == "assistant" else None
+        if shown is None:
+            self._plain = text
+            self.setTextFormat(Qt.TextFormat.PlainText)
+            self.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
+            super().setText(text)
+        else:
+            html_text, self._plain = shown
+            self.setTextFormat(Qt.TextFormat.RichText)
+            self.setOpenExternalLinks(True)            # 누르면 기본 브라우저 (http/https만 링크로 만듦)
+            self.setTextInteractionFlags(Qt.TextInteractionFlag.TextBrowserInteraction)
+            super().setText(html_text)
         self._fit()
+
+    def text(self) -> str:  # noqa: D102 - 화면이 아니라 원래 글 (스트리밍 이어 붙이기·저장·시험용)
+        return getattr(self, "_raw", super().text())
 
     def append(self, piece: str) -> None:
         self.setText(self.text() + piece)
@@ -59,7 +120,8 @@ class Bubble(QLabel):
     def _fit(self) -> None:
         """줄바꿈 QLabel은 너비를 아주 좁게 잡는 Qt 특성이 있어, 글 길이에 맞춰 최소 너비를 정한다."""
         fm = self.fontMetrics()
-        longest = max((fm.horizontalAdvance(line) for line in (self.text() or " ").split("\n")), default=0)
+        shown = getattr(self, "_plain", None) or super().text() or " "
+        longest = max((fm.horizontalAdvance(line) for line in shown.split("\n")), default=0)
         self.setMaximumWidth(self.limit)
         self.setMinimumWidth(min(self.limit, longest + 44))   # 안쪽 여백 26 + 테두리 4 + 여유
 

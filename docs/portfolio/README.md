@@ -3,7 +3,7 @@
 > 노트북 한 대(RTX 3060 6GB) 안에서 듣고, 생각하고, 말하고, PC를 다루는 Windows 개인 비서.
 > 대화 내용과 문서는 PC 밖으로 나가지 않으며, AI가 할 수 있는 일은 **권한 단계**로 제한했습니다.
 
-<p align="center"><img src="images/main.png" width="860" alt="고라 메인 화면 (자비스 스타일 HUD)"></p>
+<p align="center"><img src="images/main.png" width="860" alt="고라 메인 화면: 날씨와 메모리를 묻고 도구 결과와 함께 답한 대화"></p>
 
 | 항목 | 내용 |
 |---|---|
@@ -32,6 +32,8 @@
 | 생활 | 타이머·알람, 클립보드 읽기·복사, **화면 글자 읽기(OCR)** |
 | 기억 | "○○ 기억해 줘"로 저장하고, 질문과 관련된 기억만 골라 참고 (키워드 + 의미 검색) |
 | 내 문서 검색 | 문서·다운로드·바탕화면의 txt·md·docx·**hwpx**·pdf 내용에서 질문과 관련된 부분을 찾아 답함 |
+
+<p align="center"><img src="images/doc_search.png" width="620" alt="바탕화면 설계 문서에서 권한 단계를 찾아 출처와 함께 답한 화면"></p>
 
 <p align="center">
   <img src="images/voice.png" height="200" alt="말할 때 소리 크기에 맞춰 움직이는 파형">

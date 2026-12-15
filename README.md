@@ -279,3 +279,9 @@ copy .env.example .env
 | [`build/`](build/) | 실행 파일 빌드 스크립트 |
 | [`docs/portfolio/`](docs/portfolio/README.md) | 포트폴리오 (문제 해결 상세) |
 | [`CONTEXT.md`](CONTEXT.md) · [`WORKLOG.md`](WORKLOG.md) | 단계 규칙과 작업 기록 |
+
+## 라이선스
+
+코드와 문서는 [MIT](LICENSE). 캐릭터 그림(`gui/assets/gora/`)은 MIT에서 빠지며 저작권자에게 권리가 있다.
+쓰는 모델은 저장소에 포함하지 않고 각자 받는다: qwen3 4B(Apache-2.0), Whisper(MIT), Supertonic(모델 OpenRAIL-M), EmbeddingGemma(Gemma 이용 약관).
+날씨는 [Open-Meteo](https://open-meteo.com/) 데이터(CC BY 4.0, 무료 API는 비상업). 전체 목록: [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md)

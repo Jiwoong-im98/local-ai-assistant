@@ -167,6 +167,26 @@ def test_logs_do_not_contain_user_text_reply_or_memories(tmp_path, caplog):
     db.close()
 
 
+def test_logs_do_not_contain_tool_result_text(caplog):
+    """도구 결과(문서 발췌·클립보드·화면 글자·검색 결과)는 로그에 남지 않는다 — 12-15 실제 로그에서 자기소개서 문장 발견."""
+    from agent.schemas import NoArgs, RiskLevel, ToolResult, ToolSpec
+    from agent.tool_registry import ToolRegistry
+    from agent.tool_router import ToolRouter
+    from security.permission_manager import PermissionManager
+
+    secret = "1. [바탕화면\\자기소개서.hwpx] 저는 1998년 PLUGH-4410 에서 태어났습니다"
+    reg = ToolRegistry()
+    reg.register(ToolSpec("search_documents", "d", NoArgs, RiskLevel.LOW, lambda a: ToolResult(True, True, secret)))
+    router = ToolRouter(reg, PermissionManager(None))
+    with caplog.at_level(logging.DEBUG):
+        out = router.execute("search_documents", {})
+    assert out.message == secret                     # 모델에는 그대로 간다
+    text = "\n".join(r.getMessage() for r in caplog.records)
+    assert "search_documents" in text and "success" in text   # 무엇을 했는지는 남는다
+    for leak in ["PLUGH", "자기소개서", "1998"]:
+        assert leak not in text, leak
+
+
 # ------------------------------------------------------------------ 허용 목록
 
 def test_allowlist_paths_are_absolute_and_system_dirs_protected():

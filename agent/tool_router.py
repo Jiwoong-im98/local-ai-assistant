@@ -50,7 +50,9 @@ class ToolRouter:
         out = self._execute(name, raw_args, cancel)
         out.duration_ms = (time.perf_counter() - t0) * 1000
         self._record(out, started_at)
-        log.info("Tool %s → %s (%.0fms) %s", out.tool_name, out.outcome.value, out.duration_ms, out.message)
+        # 결과 문장은 남기지 않는다: 문서 발췌·클립보드·화면 글자·검색 결과가 들어 있다 (12-15 로그에서 자기소개서 문장 발견).
+        # 내용은 이 PC의 DB(task_history)에만 둔다.
+        log.info("Tool %s → %s (%.0fms, %d자)", out.tool_name, out.outcome.value, out.duration_ms, len(out.message or ""))
         return out
 
     def skip(self, name: str, raw_args: Any, message: str) -> ToolOutcome:

@@ -300,12 +300,13 @@ NEWS_RSS = """<?xml version="1.0"?><rss><channel>
 
 
 def test_news_search_gives_title_source_kst_date_and_link():
-    from tools.web_info import NewsArgs, news_search
+    from tools.web_info import NewsArgs, news_search, set_turn_text
     urls = []
+    set_turn_text("응원봉 기사 링크 줘")
     r = news_search(NewsArgs(query="응원봉"), get=lambda u: urls.append(u) or NEWS_RSS)
     assert r.ok and r.verified
     assert "미디어 아트로 변신한 K팝 응원봉 (연합뉴스, 2026년 12월 15일 11:06)" in r.message   # 제목 꼬리의 언론사는 뺌, 한국 시각
-    assert "링크: https://news.google.com/rss/articles/CBMiAAA\n" in r.message                # ?oc=5 꼬리 뺌
+    assert "링크: https://news.google.com/rss/articles/CBMiAAA?oc=5\n" in r.message           # Google이 준 주소 그대로
     assert "두 번째 기사 & 제목 (SBS 뉴스, )" in r.message and "javascript" not in r.message
     assert "news.google.com/rss/search?" in urls[0] and "when%3A7d" in urls[0]
 
@@ -350,3 +351,16 @@ def test_intent_news():
 def test_prompt_forbids_made_up_links():
     from llm.prompt_manager import TOOL_RULES
     assert "결과에 없는 주소를 만들거나" in TOOL_RULES and "news_search" in TOOL_RULES
+
+
+def test_news_links_only_when_user_asks():
+    """실측(12-15): 200자 링크 5개를 옮겨 쓰느라 답 51초 → 링크는 사용자가 달라고 할 때만."""
+    from tools.web_info import NewsArgs, news_search, set_turn_text
+    set_turn_text("연예 기사 가져와")
+    r = news_search(NewsArgs(query="연예"), get=lambda u: NEWS_RSS)
+    assert r.ok and "미디어 아트로 변신한 K팝 응원봉 (연합뉴스" in r.message
+    assert "news.google.com/rss/articles" not in r.message and "url" not in r.data["news"][0]   # 모델에게도 안 감
+    for asks in ["그 기사 링크 줘", "기사 주소 알려줘", "출처가 되는 기사 가져와바"]:
+        set_turn_text(asks)
+        assert "링크: https://news.google.com/rss/articles/CBMiAAA?oc=5" in news_search(NewsArgs(query="x"), get=lambda u: NEWS_RSS).message
+    set_turn_text("")

@@ -100,7 +100,7 @@ def parse_news_rss(xml_text: str, limit: int = 5) -> list[dict]:
     root = ET.fromstring(xml_text)
     out: list[dict] = []
     for it in root.iter("item"):
-        link = (it.findtext("link") or "").strip().removesuffix("?oc=5")
+        link = (it.findtext("link") or "").strip()   # Google이 준 그대로 (12-15: 꼬리 ?oc=5를 떼고 준 링크에서 400 신고)
         if not link.startswith("https://"):
             continue
         src = it.find("source")
@@ -118,6 +118,17 @@ def parse_news_rss(xml_text: str, limit: int = 5) -> list[dict]:
         if len(out) >= limit:
             break
     return out
+
+
+# 링크는 사용자가 이번 말에서 달라고 할 때만 붙인다 (12-15 실측: 200자 링크 5개를 옮겨 쓰느라 답이 51초).
+# 모델이 정하는 인자로 두지 않고 사용자 말로 정한다 (4B 모델이 플래그를 빠뜨려도 링크 요청이 무시되지 않게).
+LINK_REQUEST = re.compile(r"링크|주소|url|URL|원문|바로\s*가기|출처")
+_turn = {"text": ""}
+
+
+def set_turn_text(text: str) -> None:
+    """Assistant가 턴마다 사용자 말을 알려 준다 (기억 도구의 begin_turn과 같은 방식)."""
+    _turn["text"] = text or ""
 
 
 def news_search(a: NewsArgs, get: Callable[[str], str] = http_get) -> ToolResult:
@@ -140,8 +151,12 @@ def news_search(a: NewsArgs, get: Callable[[str], str] = http_get) -> ToolResult
     log.info("뉴스 검색 결과 %d개", len(items))     # 검색어는 남기지 않음
     if not items:
         return ToolResult(False, True, "최근 일주일 안에 그 주제의 뉴스를 찾지 못했어요.")
-    lines = [f"{i}. {n['title']} ({n['source']}, {n['date']})\n   링크: {n['url']}" for i, n in enumerate(items, 1)]
-    return ToolResult(True, True, "뉴스 검색 결과 (Google 뉴스, 최근 7일):\n" + "\n".join(lines), {"news": items})
+    if LINK_REQUEST.search(_turn["text"]):
+        lines = [f"{i}. {n['title']} ({n['source']}, {n['date']})\n   링크: {n['url']}" for i, n in enumerate(items, 1)]
+        return ToolResult(True, True, "뉴스 검색 결과 (Google 뉴스, 최근 7일):\n" + "\n".join(lines), {"news": items})
+    lines = [f"{i}. {n['title']} ({n['source']}, {n['date']})" for i, n in enumerate(items, 1)]
+    return ToolResult(True, True, "뉴스 검색 결과 (Google 뉴스, 최근 7일, 링크는 사용자가 달라고 하면 다시 검색해 붙임):\n"
+                      + "\n".join(lines), {"news": [{k: v for k, v in n.items() if k != "url"} for n in items]})
 
 
 # ---------------------------------------------------------------- 날씨

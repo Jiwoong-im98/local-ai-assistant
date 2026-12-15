@@ -83,6 +83,8 @@ class Assistant:
             system_prompt = self.system_prompt
             # 관련 기억만 골라 이번 말 뒤에 참고로 붙인다 (FR-53). LLM 요청에만 쓰고 DB에는 원래 말을 저장
             note = self.memory.begin_turn(text) if self.memory is not None else ""
+            from tools import web_info
+            web_info.set_turn_text(text)          # 뉴스 링크는 사용자가 달라고 할 때만
             reserve = estimate_tokens(system_prompt) + estimate_tokens(text + note)
             history = self.conversation.context_messages(reserve_tokens=reserve)
             messages = build_messages(history, text + note, max_turns=len(history) // 2 + 1,

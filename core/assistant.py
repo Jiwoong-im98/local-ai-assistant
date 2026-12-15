@@ -6,6 +6,7 @@ from __future__ import annotations
 
 import logging
 import threading
+import time
 from typing import TYPE_CHECKING, Callable
 
 from database.repositories import ConversationRepository, ConversationSummary, InputMode, StoredMessage
@@ -75,6 +76,7 @@ class Assistant:
         if not self._busy.acquire(blocking=False):
             raise RuntimeError("이전 요청을 처리하는 중입니다")
         self.last_tool_outcomes = []
+        t0, status = time.perf_counter(), "error"
         try:
             system_prompt = self.system_prompt
             # 관련 기억만 골라 이번 말 뒤에 참고로 붙인다 (FR-53). LLM 요청에만 쓰고 DB에는 원래 말을 저장
@@ -103,8 +105,12 @@ class Assistant:
                 result.text, "cancelled" if result.cancelled else "ok", model=model,
                 tokens_in=st.prompt_tokens if st else None, tokens_out=st.output_tokens if st else None,
                 latency_ms=int(st.wall_ms) if st else None)
+            status = "cancelled" if result.cancelled else "ok"
             return result
         finally:
+            # 실사용 점검용 (_tools/usage_check.py): 숫자만 남기고 말·답 내용은 남기지 않는다
+            log.info("턴 끝: %s %s %.2fs 도구 %d개", input_mode, status, time.perf_counter() - t0,
+                     len(self.last_tool_outcomes))
             self._busy.release()
 
     def _record_tools(self, model: str | None) -> None:

@@ -4,6 +4,7 @@ from __future__ import annotations
 import logging
 import sys
 import threading
+import time
 from logging.handlers import RotatingFileHandler
 from pathlib import Path
 from typing import TYPE_CHECKING, Callable
@@ -60,6 +61,30 @@ def setup_logging(cfg: Config) -> None:
     root.addHandler(handler)
     logging.getLogger(__name__).info("데이터 폴더: %s%s", cfg.data_dir, " (예전 exe 옆 data에서 옮겨 옴)" if moved else "")
     logging.getLogger("httpx").setLevel(logging.WARNING)
+    log_session_start()
+
+
+def log_session_start() -> None:
+    """실사용 점검용 (tests/usage_check.py): '고라 시작' 뒤에 '고라 종료'가 없으면 비정상 종료로 본다.
+
+    처리되지 않은 예외(메인·작업 스레드)도 남긴다. 남는 것은 예외 종류·메시지와 코드 위치(traceback)뿐.
+    """
+    import os
+
+    from app.config import FROZEN
+    lg = logging.getLogger(__name__)
+
+    def hook(exc_type, exc, tb):
+        lg.critical("처리되지 않은 예외", exc_info=(exc_type, exc, tb))
+        sys.__excepthook__(exc_type, exc, tb)
+
+    def thread_hook(a) -> None:
+        lg.critical("작업 스레드에서 처리되지 않은 예외 (%s)", a.thread.name if a.thread else "?",
+                    exc_info=(a.exc_type, a.exc_value, a.exc_traceback))
+
+    sys.excepthook = hook
+    threading.excepthook = thread_hook
+    lg.info("고라 시작: pid %d, %s", os.getpid(), "exe" if FROZEN else "소스")
 
 
 def format_stats(stats: ChatStats | None) -> str:
@@ -618,7 +643,9 @@ def main() -> None:
         assistant.timers.listeners.append(lambda msg: print(f"\n{msg}", flush=True))
     if cfg.voice_enabled and cfg.voice_preload:
         chat.preload_voice_async()
+    t0 = time.monotonic()
     chat.run()
+    log.info("고라 종료: 정상 (콘솔, 실행 %.0f분)", (time.monotonic() - t0) / 60)
 
 
 if __name__ == "__main__":

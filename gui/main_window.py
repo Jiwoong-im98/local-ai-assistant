@@ -44,6 +44,7 @@ class MainWindow(QMainWindow):
     def __init__(self, cfg, assistant, *, bridge: Bridge, voice_factory: Callable[[], object] | None = None,
                  safety_info: dict | None = None, preload_voice: bool = True) -> None:
         super().__init__()
+        self._opened_at = time.monotonic()
         self.cfg = cfg
         self.assistant = assistant
         self.bridge = bridge
@@ -308,6 +309,9 @@ class MainWindow(QMainWindow):
             if used:
                 self.chat.view.add(f"📌 기억 {len(used)}개 참고: " + " / ".join(m.content for m in used), "info")
             timings = getattr(result, "timings", None)
+            if timings and "stt_ms" in timings:      # 실사용 점검용, 숫자만 (tests/usage_check.py)
+                first = f"{timings['first_audio_ms'] / 1000:.2f}s" if "first_audio_ms" in timings else "-"
+                log.info("음성 턴: 인식 %.2fs, 첫 소리 %s", timings["stt_ms"] / 1000, first)
             if timings and "first_audio_ms" in timings:
                 self.chat.view.add(f"인식 {timings.get('stt_ms', 0) / 1000:.1f}s · 첫 소리 "
                                    f"{timings['first_audio_ms'] / 1000:.1f}s", "info")
@@ -950,6 +954,8 @@ class MainWindow(QMainWindow):
             self.voice.stop_speaking()
         for d in list(self._pending_dialogs):
             d.reject()
+        # 실사용 점검용: 시작 기록(app/main.py)과 짝. 이 줄이 없으면 비정상 종료 (tests/usage_check.py)
+        log.info("고라 종료: 정상 (실행 %.0f분)", (time.monotonic() - self._opened_at) / 60)
         super().closeEvent(e)
 
 

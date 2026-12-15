@@ -47,3 +47,12 @@ pass: spec §15 MVP 14개 항목 충족, 보안 테스트·통합(§11.4)·12분
 - 결과: exe 폴더 2.3GB → 1.36GB (nvidia 1.95GB → 1.01GB), 빌드 72초. 새 exe에서 'STT GPU 준비 (large-v3-turbo, 8.8s)' 확인.
 - PDF 지원 포함 다시 빌드 (gora.spec hiddenimports에 pypdf): 새 exe에서 '문서 색인: indexed 18, skipped 3, files 535, embedded 52 (24.4s)',
   STT GPU 준비 6.7s.
+
+## 실사용 점검 준비 (2026-12-15, 완성 기준 ⑤)
+- 로그에 남기는 것 추가 (숫자만, 말·답·문서 내용 없음): `고라 시작: pid, exe/소스`(app/main.py), `고라 종료: 정상 (실행 N분)`(창 종료·콘솔 종료),
+  `턴 끝: text|voice ok|cancelled|error 1.20s 도구 N개`(core/assistant.py), `음성 턴: 인식 0.31s, 첫 소리 1.40s`(gui/main_window.py),
+  처리되지 않은 예외(메인·작업 스레드, CRITICAL).
+- 점검 보고서 `tests/usage_check.py`: 실행·비정상 종료(시작 뒤 종료 기록 없음), 경고·오류 종류, 턴 시간(가운데·느린 5%·20초 넘는 턴),
+  도구 이름·결과·승인, DB 무결성·개수 감소. DB는 읽기 전용, 인자·내용 출력 안 함. 테스트 7개 (`tests/test_usage_check.py`).
+- 실제 exe 데이터로 실행 확인: DB 무결성 ok, 스키마 6, 도구 30건 (시작·턴 기록은 새 빌드부터).
+- 전체 406 통과, 24 건너뜀.

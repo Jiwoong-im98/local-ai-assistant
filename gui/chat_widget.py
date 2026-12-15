@@ -127,7 +127,7 @@ class Bubble(QLabel):
 
 
 class ChatView(QScrollArea):
-    """말풍선을 위에서 아래로 쌓는다. 새 내용이 오면 맨 아래로 스크롤."""
+    """말풍선을 위에서 아래로 쌓는다. 맨 아래를 보고 있을 때만 새 내용을 따라 스크롤."""
 
     def __init__(self) -> None:
         super().__init__()
@@ -144,9 +144,22 @@ class ChatView(QScrollArea):
         self._layout.addStretch(1)
         self.setWidget(inner)
         self.bubbles: list[Bubble] = []
-        self.verticalScrollBar().rangeChanged.connect(lambda _a, b: self.verticalScrollBar().setValue(b))
+        # 맨 아래를 보고 있을 때만 새 글을 따라 내려간다. 위로 올려 읽는 중이면 그 자리에 둔다 (12-15 사용자 요청).
+        # 내가 새로 말하거나 대화를 새로 열면 다시 맨 아래로.
+        self.follow = True
+        bar = self.verticalScrollBar()
+        bar.valueChanged.connect(lambda v: setattr(self, "follow", v >= bar.maximum() - self.FOLLOW_MARGIN))
+        bar.rangeChanged.connect(lambda _a, b: bar.setValue(b) if self.follow else None)
+
+    FOLLOW_MARGIN = 24  # 맨 아래에서 이만큼(px) 안이면 '맨 아래를 보고 있음'
+
+    def scroll_to_bottom(self) -> None:
+        self.follow = True
+        self.verticalScrollBar().setValue(self.verticalScrollBar().maximum())
 
     def add(self, text: str, kind: str = "assistant") -> Bubble:
+        if kind == "user":
+            self.scroll_to_bottom()       # 내가 말하면 최신 대화로
         b = Bubble(text, kind)
         row = QHBoxLayout()
         align = STYLE[kind][2]
@@ -193,6 +206,7 @@ class ChatView(QScrollArea):
                         w.deleteLater()
                 lay.deleteLater()
         self.bubbles.clear()
+        self.follow = True
 
     def texts(self, kind: str | None = None) -> list[str]:
         return [b.text() for b in self.bubbles if kind is None or b.kind == kind]

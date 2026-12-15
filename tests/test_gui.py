@@ -837,3 +837,38 @@ def test_assistant_links_are_clickable_and_short(qapp):
     assert plain.textFormat() == Qt.TextFormat.PlainText
     user = Bubble(f"이거 열어 {url}", "user")                  # 사용자 말풍선은 글자 그대로
     assert user.textFormat() == Qt.TextFormat.PlainText
+
+
+def test_chat_keeps_scroll_when_user_reads_above(qapp):
+    """12-15 사용자 요청: 위로 올려 읽는 중에는 답이 와도 맨 아래로 끌려 내려가지 않게."""
+    from gui.chat_widget import ChatView
+    def settle():
+        for _ in range(5):
+            qapp.processEvents()
+            QTest.qWait(10)
+    v = ChatView()
+    v.resize(500, 300)
+    v.show()
+    bar = v.verticalScrollBar()
+    for i in range(30):
+        v.add(f"답 {i} " + "긴 글 " * 30, "assistant")
+    settle()
+    assert bar.maximum() > 0 and bar.value() == bar.maximum()        # 처음엔 따라 내려감
+    bar.setValue(0)                                                   # 사용자가 위로 올림
+    settle()
+    b = v.add("스트리밍 중인 답", "assistant")
+    for _ in range(20):
+        b.append(" 이어지는 글" * 10)
+        settle()
+    assert bar.value() == 0                                           # 그 자리 그대로
+    bar.setValue(bar.maximum())                                       # 다시 맨 아래로 내리면
+    settle()
+    v.add("새 답 " * 40, "assistant")
+    settle()
+    assert bar.value() == bar.maximum()                               # 다시 따라감
+    bar.setValue(0)
+    settle()
+    v.add("내가 한 말", "user")                                        # 내가 말하면 최신으로
+    settle()
+    assert bar.value() == bar.maximum()
+    v.close()

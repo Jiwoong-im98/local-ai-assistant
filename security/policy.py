@@ -42,6 +42,7 @@ TOOL_LEVEL: dict[str, PermissionLevel] = {
     "get_system_info": PermissionLevel.READ_ONLY,
     "get_weather": PermissionLevel.READ_ONLY,      # 도시 이름이 인터넷(Open-Meteo)으로 나감
     "web_search": PermissionLevel.READ_ONLY,       # 검색어가 인터넷(DuckDuckGo)으로 나감
+    "news_search": PermissionLevel.READ_ONLY,      # 검색어가 인터넷(Google 뉴스)으로 나감
     "list_timers": PermissionLevel.READ_ONLY,
     "open_application": PermissionLevel.EVERYDAY,
     "set_volume": PermissionLevel.EVERYDAY,

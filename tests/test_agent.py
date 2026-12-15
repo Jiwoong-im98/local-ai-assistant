@@ -591,3 +591,43 @@ def test_intent_fallback_not_used_when_model_picks_a_tool():
 
 class MusicArgsForTest(ToolArgs):
     query: str = ""
+
+
+# ---------------------------------------------------------------- 링크 검사 (12-15 실사용: 기사 주소를 지어냄)
+
+def _link_assistant(db, answer_after_tool, tool_message):
+    reg = ToolRegistry()
+    reg.register(ToolSpec("news_search", "뉴스", NoArgs, RiskLevel.LOW, lambda a: ToolResult(True, True, tool_message)))
+    llm = ScriptedLLM(calls_(("news_search", {})), ChatResult(answer_after_tool))
+    router, _ = router_for(reg, db)
+    return Assistant(llm, ConversationRepository(db), max_turns=10, num_ctx=4096, agent=Agent(llm, reg, router))
+
+
+def test_answer_keeps_links_from_tool_result(db):
+    real = "https://news.google.com/rss/articles/CBMiAAA"
+    a = _link_assistant(db, f"1. 응원봉 전시 [기사]({real})\n2. 원문: {real}.", f"1. 응원봉 (연합뉴스)\n   링크: {real}")
+    r = a.send_text("응원봉 기사 링크 줘")
+    assert r.text.count(real) == 2 and "확인 안 됨" not in r.text
+
+
+def test_answer_drops_made_up_and_truncated_links(db):
+    real = "https://news.google.com/rss/articles/CBMiAAA"
+    made = "https://www.yna.co.kr/view/?A=ZCN2026121500003"
+    a = _link_assistant(db, f"기사: [응원봉]({made}) 또는 {real[:-2]} 그리고 {real}",
+                        f"1. 응원봉 (연합뉴스)\n   링크: {real}")
+    r = a.send_text("응원봉 기사 링크 줘")
+    assert made not in r.text and real[:-2] + " " not in r.text and real in r.text
+    assert r.text.count("링크 확인 안 됨") == 2 and "검색 결과에 없는 링크는 지웠어요" in r.text
+    # 저장되는 답도 고친 답
+    assert made not in a.conversation.messages[-1].content
+
+
+def test_answer_keeps_link_the_user_gave_and_earlier_tool_links(db):
+    real = "https://news.google.com/rss/articles/CBMiAAA"
+    a = _link_assistant(db, "찾았어요", f"링크: {real}")
+    a.send_text("기사 찾아줘")
+    # 다음 턴: 도구 없이 앞 대화의 링크와 사용자가 준 링크를 다시 말함
+    a.client.responses.append(ChatResult(f"앞의 기사 {real} 와 말씀하신 https://example.com/a"))
+    a.agent.client = a.client
+    r = a.send_text("아까 링크랑 https://example.com/a 다시 보여줘")
+    assert real in r.text and "https://example.com/a" in r.text and "확인 안 됨" not in r.text

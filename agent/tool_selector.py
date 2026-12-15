@@ -26,9 +26,9 @@ GROUPS: dict[str, tuple[set[str], re.Pattern]] = {
     "media": ({"set_volume", "change_volume", "set_mute", "get_volume", "media_control", "open_youtube_music"},
               re.compile(r"볼륨|소리|음량|음소거|크게|작게|줄여|키워|높여|낮춰|틀어|들려|재생|노래|음악|곡|멈춰|일시\s*정지|"
                          r"다음|이전|유튜브|뮤직|플레이")),
-    "web": ({"open_url", "web_search", "get_weather"},
+    "web": ({"open_url", "web_search", "news_search", "get_weather"},
             re.compile(r"날씨|기온|몇\s*도|비\s*(?:와|올|오)|눈\s*(?:와|올|오)|더워|덥|추워|춥|우산|미세\s*먼지|검색|찾아\s*봐|"
-                       r"인터넷|웹|사이트|홈페이지|링크|주소|뉴스|시세|주가|환율|올해|요즘|최근|최신|누가|수상|우승|이슈|"
+                       r"인터넷|웹|사이트|홈페이지|링크|주소|뉴스|기사|시세|주가|환율|올해|요즘|최근|최신|누가|수상|우승|이슈|"
                        r"(?:19|20)\d{2}\s*년|https?://|www\.|\.com|\.kr|네이버|구글|유튜브", re.I)),
     "timer": ({"set_timer", "set_alarm", "list_timers", "cancel_timer"},
               re.compile(r"타이머|알람|깨워|(?:분|초|시간)\s*(?:뒤|후|있다가)|알려\s*줘|맞춰")),
@@ -62,6 +62,9 @@ def _recent_tools(history: list[ChatMessage], turns: int = 1) -> set[str]:
     return used
 
 
+_NEWS = re.compile(r"뉴스|기사|헤드라인|속보")
+
+
 def select_tools(user_text: str, history: list[ChatMessage] | None = None) -> set[str] | None:
     """보낼 도구 이름. None이면 전체."""
     text = user_text or ""
@@ -75,4 +78,7 @@ def select_tools(user_text: str, history: list[ChatMessage] | None = None) -> se
     names = set(ALWAYS)
     for g in groups:
         names |= GROUPS[g][0]
+    if "news_search" in names and _NEWS.search(text):
+        # '손흥민 최근 기사 있어?': 실측(12-15) 모델이 web_search를 골라(2/2) 기사 주소 없이 답하거나 주소를 지어냄
+        names.discard("web_search")
     return names

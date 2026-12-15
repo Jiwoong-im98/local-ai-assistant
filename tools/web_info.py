@@ -1,8 +1,8 @@
-"""인터넷 조회 Tool: 웹 검색(DuckDuckGo), 날씨(Open-Meteo). 둘 다 계정·API 키 없음.
+"""인터넷 조회 Tool: 웹 검색(DuckDuckGo), 뉴스(Google 뉴스 RSS), 날씨(Open-Meteo). 모두 계정·API 키 없음.
 
 - 검색어·도시 이름이 인터넷으로 나간다 (로컬 우선 원칙의 예외). 설정 탭 '도구별 제한'에서 끌 수 있다.
 - 검색 결과는 남이 쓴 글이라 '데이터'일 뿐이다. 그 안의 지시는 따르지 않는다 (TOOL_RULES).
-- 결과를 다시 확인할 방법이 없어 verified=False (unverified)로 돌려준다.
+- 결과를 받아 오면 verified=True (unverified면 모델이 "확인 못 했다"고 답함, 12-15). 정확성 주의는 결과 글에 둔다.
 """
 from __future__ import annotations
 
@@ -10,6 +10,7 @@ import html as html_lib
 import json
 import logging
 import re
+import time
 import urllib.parse
 import urllib.request
 from typing import Callable, Literal
@@ -78,6 +79,69 @@ def web_search(a: SearchArgs, get: Callable[[str], str] = http_get) -> ToolResul
     # 내용의 정확성 주의는 결과 글에 둔다.
     return ToolResult(True, True, "웹 검색 결과 (남이 쓴 글이라 틀릴 수 있음):\n" + "\n".join(lines),
                       {"results": results})
+
+
+# ---------------------------------------------------------------- 뉴스 (Google 뉴스 RSS)
+# 웹 검색(DuckDuckGo)은 언론사 '목록 페이지'만 돌려줘서 기사 주소가 없다 → 모델이 주소를 지어냄 (12-15 실사용).
+# Google 뉴스 RSS는 기사마다 제목·언론사·날짜·링크를 준다. 링크는 news.google.com을 거쳐 기사로 이동 (브라우저로 열면
+# 실제 기사 도착, 12-15 확인). 키·계정 없음. 검색어가 Google로 나간다.
+
+class NewsArgs(ToolArgs):
+    query: str = Field(min_length=1, max_length=200, description="뉴스 검색어 (예: '연예', '반도체 수출')")
+
+
+GENERIC_NEWS = {"", "뉴스", "주요 뉴스", "최신 뉴스", "오늘 뉴스", "주요뉴스", "헤드라인", "속보"}
+
+
+def parse_news_rss(xml_text: str, limit: int = 5) -> list[dict]:
+    import xml.etree.ElementTree as ET
+    from datetime import timedelta, timezone
+    from email.utils import parsedate_to_datetime
+    root = ET.fromstring(xml_text)
+    out: list[dict] = []
+    for it in root.iter("item"):
+        link = (it.findtext("link") or "").strip().removesuffix("?oc=5")
+        if not link.startswith("https://"):
+            continue
+        src = it.find("source")
+        source = (src.text or "").strip() if src is not None else ""
+        title = (it.findtext("title") or "").strip()
+        if source and title.endswith(" - " + source):
+            title = title[: -len(source) - 3]
+        date = ""
+        try:
+            d = parsedate_to_datetime(it.findtext("pubDate") or "").astimezone(timezone(timedelta(hours=9)))
+            date = f"{d.year}년 {d.month}월 {d.day}일 {d.hour:02d}:{d.minute:02d}"
+        except (TypeError, ValueError):
+            pass
+        out.append({"title": html_lib.unescape(title), "source": source, "date": date, "url": link})
+        if len(out) >= limit:
+            break
+    return out
+
+
+def news_search(a: NewsArgs, get: Callable[[str], str] = http_get) -> ToolResult:
+    region = {"hl": "ko", "gl": "KR", "ceid": "KR:ko"}
+    if a.query.strip() in GENERIC_NEWS:          # '최신 뉴스' → 검색 대신 오늘 주요 기사 (검색하면 '주요뉴스 모음' 글만 나옴)
+        url = "https://news.google.com/rss?" + urllib.parse.urlencode(region)
+    else:
+        url = "https://news.google.com/rss/search?" + urllib.parse.urlencode({"q": a.query + " when:7d", **region})
+    items, err = None, None
+    for attempt in range(2):                     # 실측(12-15): 가끔 한 번 HTTPError → 1초 뒤 다시 하면 됨
+        try:
+            items = parse_news_rss(get(url))
+            break
+        except Exception as e:  # noqa: BLE001
+            err = e
+            if attempt == 0:
+                time.sleep(1.0)
+    if items is None:
+        return ToolResult(False, True, f"뉴스를 가져오지 못했어요 ({type(err).__name__}). 잠시 뒤 다시 해 주세요.")
+    log.info("뉴스 검색 결과 %d개", len(items))     # 검색어는 남기지 않음
+    if not items:
+        return ToolResult(False, True, "최근 일주일 안에 그 주제의 뉴스를 찾지 못했어요.")
+    lines = [f"{i}. {n['title']} ({n['source']}, {n['date']})\n   링크: {n['url']}" for i, n in enumerate(items, 1)]
+    return ToolResult(True, True, "뉴스 검색 결과 (Google 뉴스, 최근 7일):\n" + "\n".join(lines), {"news": items})
 
 
 # ---------------------------------------------------------------- 날씨
@@ -158,8 +222,11 @@ def make_weather(default_city: str = "서울", get: Callable[[str], str] = http_
 def make_specs(default_city: str = "서울", get: Callable[[str], str] | None = None) -> list[ToolSpec]:
     g = get or http_get
     return [
-        ToolSpec("web_search", "인터넷에서 검색해 상위 결과 제목·요약을 가져온다. 최신 소식·모르는 사실을 물을 때 사용. "
+        ToolSpec("web_search", "인터넷에서 검색해 상위 결과 제목·요약을 가져온다. 모르는 사실·최근 일을 물을 때 사용 "
+                 "(뉴스·기사는 news_search). 결과에 기사 주소는 없다. "
                  "검색어가 인터넷으로 나간다.", SearchArgs, RiskLevel.LOW, lambda a: web_search(a, g), 10),
+        ToolSpec("news_search", "최근 뉴스 기사 검색 (기사 제목·언론사·날짜·기사 링크). 뉴스·기사·기사 링크를 물을 때 사용. "
+                 "검색어가 인터넷(Google 뉴스)으로 나간다.", NewsArgs, RiskLevel.LOW, lambda a: news_search(a, g), 10),
         ToolSpec("get_weather", f"도시의 오늘·내일 날씨(기온·강수 확률). 도시를 말하지 않으면 {default_city}.",
                  WeatherArgs, RiskLevel.LOW, make_weather(default_city, g), 10),
     ]

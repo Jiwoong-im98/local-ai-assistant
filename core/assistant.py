@@ -5,6 +5,7 @@
 from __future__ import annotations
 
 import logging
+import re
 import threading
 import time
 from typing import TYPE_CHECKING, Callable
@@ -22,6 +23,7 @@ if TYPE_CHECKING:
     from memory.memory_manager import MemoryManager
 
 log = logging.getLogger(__name__)
+_URL = r"(?:https?://|www\.)[^\s)\]>\"'<\\]+"
 
 
 class Assistant:
@@ -100,6 +102,7 @@ class Assistant:
                 self.conversation.record_assistant(e.user_message, "error", model=model)
                 raise
             self._record_tools(model)
+            result.text = self._drop_unseen_links(result.text, text, history)
             st = result.stats
             self.conversation.record_assistant(
                 result.text, "cancelled" if result.cancelled else "ok", model=model,
@@ -112,6 +115,41 @@ class Assistant:
             log.info("턴 끝: %s %s %.2fs 도구 %d개", input_mode, status, time.perf_counter() - t0,
                      len(self.last_tool_outcomes))
             self._busy.release()
+
+    def _drop_unseen_links(self, answer: str, user_text: str, history: list) -> str:
+        """답에 든 링크가 이번 대화의 도구 결과·사용자 말에 그대로 있는지 확인하고, 없는 링크는 지운다.
+
+        실사용(12-15): 모델이 기사 주소를 지어냄 (yna.co.kr/view/?A=… → 열면 '정상적인 요청이 아님').
+        프롬프트 규칙만으로는 32개 중 2개가 지어낸 주소였다 → 코드로 막는다.
+        """
+        if "http" not in answer and "www." not in answer:
+            return answer
+        seen = " ".join([user_text, *(o.to_llm_content() for o in self.last_tool_outcomes),
+                         *(m.content for m in history if m.role in ("tool", "user"))])
+        # 주소 단위로 정확히 같아야 한다 (앞부분만 같은 잘린 주소도 열리지 않으므로 지운다)
+        seen = {u.rstrip(".,;:!?") for u in re.findall(_URL, seen.replace("\\/", "/"))}
+        dropped = 0
+
+        def md_link(m: re.Match) -> str:           # [제목](주소)
+            nonlocal dropped
+            if m.group(2) in seen:
+                return m.group(0)
+            dropped += 1
+            return m.group(1) + " (링크 확인 안 됨)"
+
+        def bare(m: re.Match) -> str:              # 주소만
+            nonlocal dropped
+            url = m.group(0).rstrip(".,;:!?")
+            if url in seen:
+                return m.group(0)
+            dropped += 1
+            return "(링크 확인 안 됨)" + m.group(0)[len(url):]
+        out = re.sub(r"\[([^\]]*)\]\(((?:https?://|www\.)[^)\s]+)\)", md_link, answer)
+        out = re.sub(r"(?<![\w(])" + _URL, bare, out)
+        if dropped:
+            log.info("확인 안 된 링크 %d개를 답에서 지움", dropped)
+            out += "\n\n(검색 결과에 없는 링크는 지웠어요. 기사 링크가 필요하면 '○○ 뉴스 링크 알려줘'라고 해 주세요.)"
+        return out
 
     def _record_tools(self, model: str | None) -> None:
         """이번 턴에 처리한 도구 호출을 대화 기록에 남긴다 (다음 턴 문맥에 들어감)."""

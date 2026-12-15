@@ -219,7 +219,7 @@ def test_screen_ocr_reads_korean_from_image(tmp_path):
     ("2026년 주요 이슈 말해봐", ("web_search", {"query": "2026년 주요 이슈"})),
     ("올해 몇 살이지", None),
     ("올해 크리스마스 무슨 요일이야", None),
-    ("오늘 뉴스 알려줘", ("web_search", {"query": "오늘 뉴스"})),
+    ("오늘 뉴스 알려줘", ("news_search", {"query": "주요 뉴스"})),
     ("최근에 기억한 거 알려줘", None),
     ("요즘 날씨 어때?", ("get_weather", {"day": "today"})),   # 웹 검색이 아니라 날씨 (12-15)
     ("보고서 파일 찾아줘", None),                      # 파일 찾기는 웹 검색이 아님
@@ -284,3 +284,69 @@ def test_intent_remember_request():
     for not_save in ["내 생일 기억해?", "기억나?", "기억해 줘", "최근에 기억한 거 알려줘"]:
         hit = assistant_intent(not_save)
         assert hit is None or hit[0] != "remember", not_save
+
+
+# ---------------------------------------------------------------- 뉴스 (12-15: 기사 링크를 지어내던 문제)
+
+NEWS_RSS = """<?xml version="1.0"?><rss><channel>
+<item><title>미디어 아트로 변신한 K팝 응원봉 - 연합뉴스</title>
+<link>https://news.google.com/rss/articles/CBMiAAA?oc=5</link>
+<pubDate>Tue, 15 Dec 2026 02:06:09 GMT</pubDate><source url="https://www.yna.co.kr">연합뉴스</source></item>
+<item><title>두 번째 기사 &amp; 제목 - SBS 뉴스</title>
+<link>https://news.google.com/rss/articles/CBMiBBB</link>
+<pubDate>bad date</pubDate><source url="https://news.sbs.co.kr">SBS 뉴스</source></item>
+<item><title>링크 없는 항목</title><link>javascript:x</link></item>
+</channel></rss>"""
+
+
+def test_news_search_gives_title_source_kst_date_and_link():
+    from tools.web_info import NewsArgs, news_search
+    urls = []
+    r = news_search(NewsArgs(query="응원봉"), get=lambda u: urls.append(u) or NEWS_RSS)
+    assert r.ok and r.verified
+    assert "미디어 아트로 변신한 K팝 응원봉 (연합뉴스, 2026년 12월 15일 11:06)" in r.message   # 제목 꼬리의 언론사는 뺌, 한국 시각
+    assert "링크: https://news.google.com/rss/articles/CBMiAAA\n" in r.message                # ?oc=5 꼬리 뺌
+    assert "두 번째 기사 & 제목 (SBS 뉴스, )" in r.message and "javascript" not in r.message
+    assert "news.google.com/rss/search?" in urls[0] and "when%3A7d" in urls[0]
+
+
+def test_news_search_generic_uses_headlines_and_retries_once():
+    from tools.web_info import NewsArgs, news_search
+    urls = []
+
+    def flaky(u):
+        urls.append(u)
+        if len(urls) == 1:
+            raise OSError("일시 오류")
+        return NEWS_RSS
+    r = news_search(NewsArgs(query="최신 뉴스"), get=flaky)
+    assert r.ok and len(urls) == 2 and urls[0].startswith("https://news.google.com/rss?")   # 검색 대신 주요 기사
+    bad = news_search(NewsArgs(query="x"), get=lambda u: (_ for _ in ()).throw(OSError()))
+    assert not bad.ok and "뉴스를 가져오지 못했어요" in bad.message
+    empty = news_search(NewsArgs(query="x"), get=lambda u: "<rss><channel></channel></rss>")
+    assert not empty.ok and "찾지 못했어요" in empty.message
+
+
+def test_news_search_is_read_only_level_and_in_web_group():
+    from agent.tool_selector import select_tools
+    from security.policy import TOOL_LEVEL, PermissionLevel
+    assert TOOL_LEVEL["news_search"] is PermissionLevel.READ_ONLY
+    chosen = select_tools("손흥민 최근 기사 있어?", [])
+    assert "news_search" in chosen and "web_search" not in chosen      # 뉴스면 일반 검색은 안 보냄
+    assert "web_search" in select_tools("아이유 신곡 검색해줘", [])
+
+
+def test_intent_news():
+    from tools.intents import assistant_intent
+    assert assistant_intent("구글에 최신 뉴스 검색해서 가져와") == ("news_search", {"query": "주요 뉴스"})
+    assert assistant_intent("현재 연예인 관련 기사도 가져와바") == ("news_search", {"query": "연예인"})
+    assert assistant_intent("손흥민 기사 링크 줘") == ("news_search", {"query": "손흥민"})
+    assert assistant_intent("반도체 수출 뉴스 알려줘") == ("news_search", {"query": "반도체 수출"})
+    for other in ["택시 기사 아저씨한테 뭐라고 해?", "보고서 파일 찾아줘"]:
+        hit = assistant_intent(other)
+        assert hit is None or hit[0] != "news_search", other
+
+
+def test_prompt_forbids_made_up_links():
+    from llm.prompt_manager import TOOL_RULES
+    assert "결과에 없는 주소를 만들거나" in TOOL_RULES and "news_search" in TOOL_RULES

@@ -53,6 +53,20 @@ def recent_query(text: str) -> str:
     return t
 
 
+# '연예 뉴스 가져와', '반도체 기사 링크 줘' → news_search (12-15: 웹 검색은 기사 주소가 없어 모델이 링크를 지어냄)
+_NEWS = re.compile(r"뉴스|기사|헤드라인|속보")
+_NEWS_NOT = re.compile(r"파일|폴더|문서|다운로드|바탕\s*화면|기사\s*(?:님|아저씨|자격)|운전\s*기사")
+_NEWS_DROP = re.compile(r"(?:구글|네이버|인터넷|웹)(?:에서|으로|로)?|최신|최근|요즘|오늘|현재|지금|관련(?:된)?|"
+                        r"(?:뉴스|기사|헤드라인|속보)(?:들)?(?:의)?|링크|출처|주소|(?:도|좀|를|을|이|가|는)(?=\s|$)|"
+                        r"검색해\s*(?:서|줘|봐)?|찾아\s*(?:서|줘|봐)?|가져와\s*(?:봐|바|줘)?|보여\s*줘|알려\s*줘|있어|뭐야|"
+                        r"줘|봐|[?？.!,]")
+
+
+def news_query(text: str) -> str:
+    q = " ".join(_NEWS_DROP.sub(" ", _WAKE.sub("", text or "")).split())
+    return q if len(q) >= 2 else "주요 뉴스"
+
+
 def search_query(text: str) -> str:
     t = _WAKE.sub("", text or "")
     t = _SEARCH_TAIL.sub("", t)
@@ -122,6 +136,8 @@ def assistant_intent(text: str) -> tuple[str, dict] | None:
         q = " ".join(_DOC_DROP.sub(" ", t).split())
         if len(q) >= 2:
             return "search_documents", {"query": q}
+    if _NEWS.search(t) and not _NEWS_NOT.search(t):
+        return "news_search", {"query": news_query(t)}
     if _SEARCH_TAIL.search(t) and not re.search(r"파일|폴더|문서|다운로드|바탕\s*화면|\.[A-Za-z0-9]{2,4}\b", t):
         q = search_query(t)
         if len(q) >= 2:

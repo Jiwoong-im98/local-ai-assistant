@@ -693,7 +693,9 @@ def test_frameless_window_and_buttons(make):
     assert a.settings.get("frameless") is False
 
 
-def test_close_hides_to_tray_and_quit_really_closes(make):
+def test_close_hides_to_tray_and_quit_really_closes(make, caplog):
+    import logging
+    caplog.set_level(logging.INFO)
     win, a, _ = make(FakeLLM())
 
     class StubTray:
@@ -715,8 +717,11 @@ def test_close_hides_to_tray_and_quit_really_closes(make):
     win.settings.close_to_tray.setChecked(False)
     assert a.settings.get("close_to_tray") is False
     win.show_from_tray()
+    exits = lambda: [r for r in caplog.records if r.getMessage().startswith("고라 종료: 정상")]  # noqa: E731
+    assert exits() == []                                  # 트레이로 숨길 때는 종료 기록 없음
     win.close()                                           # 끄면 정말 닫힘
     assert not tray.visible
+    assert len(exits()) == 1                              # 실사용 점검: 시작 기록과 짝 (tests/usage_check.py)
 
 
 def test_approval_shows_window_hidden_in_tray(make):

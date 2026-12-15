@@ -58,9 +58,10 @@ def test_parse_ddg_real_urls_and_skips_ads():
     assert res[0]["title"] == "노벨 문학상 발표" and res[0]["snippet"] == '헝가리 작가가 "수상"했다.'
 
 
-def test_web_search_tool_marks_unverified_and_handles_offline():
+def test_web_search_tool_success_and_handles_offline():
     ok = web_info.web_search(web_info.SearchArgs(query="노벨"), get=lambda u: DDG)
-    assert ok.ok and not ok.verified and "1. 노벨 문학상 발표" in ok.message
+    assert ok.ok and ok.verified and "1. 노벨 문학상 발표" in ok.message   # unverified면 모델이 '확인 못 함'이라 답함
+    assert "틀릴 수 있음" in ok.message
     assert "(출처: news.example.com)" in ok.message and "(출처: b.example.com)" in ok.message
 
     def offline(u):
@@ -87,7 +88,7 @@ def fake_get(urls):
 def test_weather_known_city_skips_geocoding():
     urls = []
     r = web_info.make_weather("서울", fake_get(urls))(web_info.WeatherArgs(city="부산광역시", day="tomorrow"))
-    assert r.ok and r.message.startswith("내일 부산: 약한 비, 최저 4° / 최고 9°, 강수 확률 80%")
+    assert r.ok and r.verified and r.message.startswith("내일 부산: 약한 비, 최저 4° / 최고 9°, 강수 확률 80%")   # 받아 온 예보는 success (12-15)
     assert len(urls) == 1 and "latitude=35.18" in urls[0]
 
 
@@ -220,9 +221,9 @@ def test_screen_ocr_reads_korean_from_image(tmp_path):
     ("올해 크리스마스 무슨 요일이야", None),
     ("오늘 뉴스 알려줘", ("web_search", {"query": "오늘 뉴스"})),
     ("최근에 기억한 거 알려줘", None),
-    ("요즘 날씨 어때?", None),
+    ("요즘 날씨 어때?", ("get_weather", {"day": "today"})),   # 웹 검색이 아니라 날씨 (12-15)
     ("보고서 파일 찾아줘", None),                      # 파일 찾기는 웹 검색이 아님
-    ("오늘 날씨 어때?", None),
+    ("오늘 날씨 어때?", ("get_weather", {"day": "today"})),
     ("안녕", None),
 ])
 def test_assistant_intent(text, want):
@@ -246,3 +247,29 @@ def test_screen_text_review_before_sending():
     long = screen_ocr.make_specs(lambda: "가" * 3000, review=lambda t: seen.append(t) or True)[0]
     long.handler(NoArgs())
     assert seen[-1].endswith("…(뒷부분 생략)") and len(seen[-1]) < 1600
+
+
+def test_intent_weather_and_timer_cancel():
+    """실측(12-15): '밖에 추워?'에 날씨 도구 없이 되묻고, '타이머 꺼 줘'에 목록만 보고 '껐다'고 답함."""
+    from tools.intents import assistant_intent
+    assert assistant_intent("밖에 추워?") == ("get_weather", {"day": "today"})
+    assert assistant_intent("현재 날씨") == ("get_weather", {"day": "today"})
+    assert assistant_intent("내일 비 와?") == ("get_weather", {"day": "tomorrow"})
+    assert assistant_intent("타이머 꺼 줘") == ("cancel_timer", {})
+    assert assistant_intent("알람 취소해 줘") == ("cancel_timer", {})
+    for not_weather in ["에어컨 온도 올려 줘", "GPU 온도 몇 도야?", "비 오는 날 듣기 좋은 노래 틀어 줘", "3분 타이머 맞춰 줘"]:
+        hit = assistant_intent(not_weather)
+        assert hit is None or hit[0] != "get_weather", not_weather
+
+
+def test_timer_tool_descriptions_separate_list_and_cancel():
+    from tools.desktop import TimerManager, make_timer_specs
+    specs = {s.name: s for s in make_timer_specs(TimerManager(start=lambda *a: None))}
+    assert "끄지 않음" in specs["list_timers"].description
+    assert "바로" in specs["cancel_timer"].description
+
+
+def test_system_prompt_has_name_and_copy_rule():
+    from llm.prompt_manager import DEFAULT_SYSTEM_PROMPT, TOOL_RULES
+    assert "고라" in DEFAULT_SYSTEM_PROMPT
+    assert "그대로 옮" in TOOL_RULES

@@ -19,6 +19,11 @@ _CLIP_WRITE = re.compile(r"(복사해\s*줘|넣어\s*줘|붙여)")
 _TIMER = re.compile(r"(?:(\d+)\s*시간)?\s*(?:(\d+)\s*분)?\s*(?:(\d+)\s*초)?\s*(?:뒤|후|있다가)에?\s*"
                     r"(?:좀\s*)?(?:알려|깨워|불러|말해)")
 
+# '타이머 꺼 줘' — 실측(12-15): 모델이 목록만 보고 '껐다'고 답함 → 끄기 요청은 cancel_timer를 꼭 보이게·보충
+_TIMER_CANCEL = re.compile(r"(타이머|알람).{0,10}(꺼|끄|취소|없애|지워|그만|멈춰)")
+# '밖에 추워?' — 실측(12-15): 날씨 도구 없이 되물음. 날씨·기온을 묻는 말이면 기본 도시 날씨
+_WEATHER = re.compile(r"날씨|기온|몇\s*도야|추워|춥니|춥나|추울까|더워|덥니|더울까|비\s*(?:와|올|오)|눈\s*(?:와|올|오)|우산")
+_WEATHER_NOT = re.compile(r"에어컨|난방|보일러|선풍기|히터|온도\s*(?:올|내|높|낮)|GPU|CPU|그래픽|노래|음악")
 _SYSINFO = re.compile(r"(메모리|램|RAM|CPU|씨피유|배터리|디스크|저장\s*공간|남은\s*용량|GPU|그래픽\s*카드|VRAM)", re.I)
 _SYSINFO_ASK = re.compile(r"(얼마|몇|상태|사용|어때|남았|확인)")
 
@@ -81,6 +86,11 @@ def assistant_intent(text: str) -> tuple[str, dict] | None:
         h, mi, s = (int(g or 0) for g in m.groups())
         if 0 < h * 3600 + mi * 60 + s <= 24 * 3600:
             return "set_timer", {"hours": h, "minutes": mi, "seconds": s}
+    if _TIMER_CANCEL.search(t):
+        return "cancel_timer", {}
+    if _WEATHER.search(t) and not _WEATHER_NOT.search(t):
+        day = "tomorrow" if "내일" in t else "today"
+        return "get_weather", {"day": day}
     if _SYSINFO.search(t) and _SYSINFO_ASK.search(t):
         return "get_system_info", {}
     if _CLIPBOARD.search(t) and _CLIP_READ.search(t) and not _CLIP_WRITE.search(t):

@@ -126,9 +126,11 @@ def test_max_turns_limits_context(tmp_path):
 
 def test_token_budget_drops_oldest_turns(tmp_path):
     llm = FakeLLM(reply="짧")
-    from llm.prompt_manager import today_note
+    from llm.prompt_manager import DEFAULT_SYSTEM_PROMPT, today_note
     from memory.conversation import estimate_tokens
-    a = make(tmp_path, llm, max_turns=50, num_ctx=200 + estimate_tokens(today_note()))  # 날짜 줄만큼 더  # 예산 140토큰 ≈ 280자
+    # 대화에 쓸 예산 137토큰 ≈ 280자 (시스템 프롬프트·날짜 줄 길이가 바뀌어도 같게)
+    a = make(tmp_path, llm, max_turns=50,
+             num_ctx=137 + estimate_tokens(DEFAULT_SYSTEM_PROMPT) + estimate_tokens(today_note()))
     a.send_text("가" * 200)  # 약 104토큰
     a.send_text("나" * 100)
     a.send_text("마지막")

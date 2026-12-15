@@ -309,8 +309,8 @@ def make_timer_specs(mgr: TimerManager) -> list[ToolSpec]:
     return [
         ToolSpec("set_timer", "몇 분 뒤에 알려 주는 타이머 (예: '라면 3분 타이머').", TimerArgs, RiskLevel.LOW, set_timer, 2),
         ToolSpec("set_alarm", "정해진 시각에 알려 주는 알람 (24시간 안).", AlarmArgs, RiskLevel.LOW, set_alarm, 2),
-        ToolSpec("list_timers", "맞춰 둔 타이머·알람 목록과 남은 시간.", NoArgs, RiskLevel.LOW, list_timers, 2),
-        ToolSpec("cancel_timer", "타이머·알람 끄기. 번호가 없으면 전부.", CancelArgs, RiskLevel.LOW, cancel_timer, 2),
+        ToolSpec("list_timers", "맞춰 둔 타이머·알람 목록과 남은 시간 보기만 (끄지 않음).", NoArgs, RiskLevel.LOW, list_timers, 2),
+        ToolSpec("cancel_timer", "타이머·알람 끄기·취소. 번호를 몰라도 목록을 먼저 볼 필요 없이 바로 부른다 (번호가 없으면 전부).", CancelArgs, RiskLevel.LOW, cancel_timer, 2),
     ]
 
 

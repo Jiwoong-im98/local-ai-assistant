@@ -74,7 +74,9 @@ def web_search(a: SearchArgs, get: Callable[[str], str] = http_get) -> ToolResul
     if not results:
         return ToolResult(False, True, "검색 결과를 가져오지 못했어요. 잠시 뒤 다시 해 주세요.")
     lines = [f"{i}. {r['title']} — {r['snippet']} (출처: {site(r['url'])})" for i, r in enumerate(results, 1)]
-    return ToolResult(True, False, "웹 검색 결과 (남이 쓴 글이라 틀릴 수 있음):\n" + "\n".join(lines),
+    # verified=True: 결과를 실제로 받아 왔다. 'unverified'로 두면 모델이 '확인 못 했다'고 답한다 (12-15 날씨 실사용).
+    # 내용의 정확성 주의는 결과 글에 둔다.
+    return ToolResult(True, True, "웹 검색 결과 (남이 쓴 글이라 틀릴 수 있음):\n" + "\n".join(lines),
                       {"results": results})
 
 
@@ -148,7 +150,8 @@ def make_weather(default_city: str = "서울", get: Callable[[str], str] = http_
             day_text += (f". 지금 {c['temperature_2m']:.0f}° (체감 {c['apparent_temperature']:.0f}°), "
                          f"{WEATHER_CODES.get(c['weather_code'], '')}, 습도 {c['relative_humidity_2m']}%, "
                          f"바람 {c['wind_speed_10m']:.0f}km/h")
-        return ToolResult(True, False, day_text + " (Open-Meteo 예보)", {"city": name, "day": a.day})
+        # 받아 온 예보 = 성공. 'unverified'면 모델이 "날씨를 받아올 수 없다"고 답함 (12-15 실사용 '현재 날씨')
+        return ToolResult(True, True, day_text + " (Open-Meteo 예보)", {"city": name, "day": a.day})
     return get_weather
 
 

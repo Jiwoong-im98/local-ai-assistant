@@ -631,3 +631,13 @@ def test_answer_keeps_link_the_user_gave_and_earlier_tool_links(db):
     a.agent.client = a.client
     r = a.send_text("아까 링크랑 https://example.com/a 다시 보여줘")
     assert real in r.text and "https://example.com/a" in r.text and "확인 안 됨" not in r.text
+
+
+def test_link_in_parentheses_is_removed_whole(db):
+    """12-16 실측: '(https://www.nobelprize.org)' → 'https://(링크 확인 안 됨)' 반쪽만 지워짐."""
+    real = "https://news.google.com/rss/articles/CBMiAAA?oc=5"
+    a = _link_assistant(db, f"공식 사이트(https://www.nobelprize.org)와 기사({real}), www.made-up.kr 참고",
+                        f"링크: {real}")
+    r = a.send_text("노벨상 기사 링크 줘")
+    assert "nobelprize" not in r.text and "https://(" not in r.text and "made-up" not in r.text
+    assert f"({real})" in r.text and r.text.count("링크 확인 안 됨") == 2

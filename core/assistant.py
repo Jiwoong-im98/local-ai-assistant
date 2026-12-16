@@ -147,7 +147,8 @@ class Assistant:
             dropped += 1
             return "(링크 확인 안 됨)" + m.group(0)[len(url):]
         out = re.sub(r"\[([^\]]*)\]\(((?:https?://|www\.)[^)\s]+)\)", md_link, answer)
-        out = re.sub(r"(?<![\w(])" + _URL, bare, out)
+        # 주소 중간의 'www.'를 새 주소로 보지 않게 (12-16: '(https://www.…)'가 'https://(링크 확인 안 됨)'으로 반쪽만 지워짐)
+        out = re.sub(r"(?<![\w/.:\-])" + _URL, bare, out)
         if dropped:
             log.info("확인 안 된 링크 %d개를 답에서 지움", dropped)
             out += "\n\n(검색 결과에 없는 링크는 지웠어요. 기사 링크가 필요하면 '○○ 뉴스 링크 알려줘'라고 해 주세요.)"

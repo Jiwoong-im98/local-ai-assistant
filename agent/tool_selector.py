@@ -46,6 +46,9 @@ GROUP_OF = {name: g for g, (names, _) in GROUPS.items() for name in names}
 _PLAY = re.compile(r"틀어|재생해|들려")
 _BROWSER = re.compile(r"크롬|엣지|웨일|브라우저|인터넷\s*창")
 _APP = GROUPS["app"][1]
+# '유튜브 뮤직 켜서 ○○ 틀어줘'의 '켜서'는 프로그램 켜기가 아니라 음악 도구가 할 일 (12-16 실측: 크롬을 먼저 열어 3/3 창 두 번)
+_MUSIC_OPEN = re.compile(r"(?:유튜브\s*)?뮤직\S*\s*(?:켜|열어|틀)\S*|유튜브\S*\s*(?:켜|열어)\S*")
+_MUSIC_WORD = re.compile(r"유튜브|뮤직|노래|곡|음악")
 
 
 def _recent_tools(history: list[ChatMessage], turns: int = 1) -> set[str]:
@@ -71,13 +74,16 @@ def select_tools(user_text: str, history: list[ChatMessage] | None = None) -> se
     groups = {g for g, (_, pat) in GROUPS.items() if pat.search(text)}
     if not groups:
         return None
-    if "app" in groups and _PLAY.search(text) and not _APP.search(_BROWSER.sub("", text)):
+    if "app" in groups and _PLAY.search(text) and not _APP.search(_MUSIC_OPEN.sub("", _BROWSER.sub("", text))):
         # '크롬에서 유튜브 뮤직으로 ○○ 틀어줘': 브라우저는 음악 도구가 직접 연다. 실측: 모델이 크롬을 먼저 열어(3/3) 창이 두 번 뜸
         groups.discard("app")
     groups |= {GROUP_OF[n] for n in _recent_tools(history or []) if n in GROUP_OF}
     names = set(ALWAYS)
     for g in groups:
         names |= GROUPS[g][0]
+    if _PLAY.search(text) and _MUSIC_WORD.search(text):
+        # '○○ 검색을 해서 틀어': 검색은 음악 도구가 한다. 실측(12-16): web_search를 같이 불러 3/3 빈 검색어로 음악 + 웹 검색
+        names -= {"web_search", "news_search"}
     if "news_search" in names and _NEWS.search(text):
         # '손흥민 최근 기사 있어?': 실측(12-15) 모델이 web_search를 골라(2/2) 기사 주소 없이 답하거나 주소를 지어냄
         names.discard("web_search")

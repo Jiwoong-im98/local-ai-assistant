@@ -98,3 +98,15 @@ def test_doc_questions_do_not_send_filename_search_or_screen_tools():
     names = select_tools("바탕화면에 자기소개서 파일 어디 있어?")
     assert "search_files" in names and "read_screen_text" not in names
     assert "read_screen_text" in select_tools("지금 화면에 뭐라고 써 있어?")
+
+
+def test_music_open_words_do_not_send_app_or_web_tools():
+    """12-16 실측(앱 구성): '유튜브 뮤직 켜서 … 틀어줘' 크롬 먼저 열기 3/3, '검색을 해서 틀어' 웹 검색 같이 부름 3/3."""
+    from agent.tool_selector import select_tools
+    a = select_tools("크롬으로 유튜브 뮤직 켜서 아이유 노래 틀어줘", [])
+    assert "open_youtube_music" in a and "open_application" not in a
+    b = select_tools("일단 크롬 유튜브 뮤직을 틀고 꿈꾸던 어른이 되었나요 검색을 해서 틀어", [])
+    assert "open_youtube_music" in b and "web_search" not in b
+    assert "open_application" in select_tools("크롬 켜고 유튜브 뮤직 틀어줘", [])     # 크롬을 따로 켜 달라는 말은 그대로
+    assert "open_application" in select_tools("메모장 켜고 노래 틀어줘", [])
+    assert "web_search" in select_tools("아이유 신곡 검색해줘", [])                  # 틀어 없이 검색만

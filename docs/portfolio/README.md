@@ -1,7 +1,7 @@
-# GORA (고라) — 인터넷 없이도 도는 한국어 음성 AI 비서
+# GORA (고라) — 노트북 안에서 도는 한국어 음성 AI 비서
 
 > 노트북 한 대(RTX 3060 6GB) 안에서 듣고, 생각하고, 말하고, PC를 다루는 Windows 개인 비서.
-> 대화 내용과 문서는 PC 밖으로 나가지 않으며, AI가 할 수 있는 일은 **권한 단계**로 제한했습니다.
+> LLM·음성 인식·음성 합성은 모두 PC 안에서 돌고 인터넷은 날씨·뉴스 조회에만 쓰며, AI가 할 수 있는 일은 **권한 단계**로 제한했습니다.
 >
 > 🔧 **계속 개선 중:** 1차 완성(2026-12-15) 뒤에도 매일 실제로 쓰면서 발견한 문제를 측정하고 고쳐 나가고 있습니다.
 
@@ -44,7 +44,7 @@
 
 ## 3. 구조
 
-<p align="center"><img src="images/architecture.svg" width="860" alt="구조도: 마이크→VAD→음성 인식→Assistant, Assistant↔화면, Assistant→Agent↔Ollama, Agent→ToolRouter(검증·권한·승인)→도구 25개, Assistant→기억·문서 색인·SQLite·TTS→스피커"></p>
+<p align="center"><img src="images/architecture.svg" width="860" alt="구조도: 마이크→VAD→음성 인식→Assistant, Assistant↔화면, Assistant→Agent↔Ollama, Agent→ToolRouter(검증·권한·승인)→도구 26개, Assistant→기억·문서 색인·SQLite·TTS→스피커"></p>
 
 - **GPU 6GB를 나눠 쓰기:** LLM(3.3GB)과 음성 인식은 GPU에, 임베딩과 TTS는 CPU에 둡니다.
 - **모든 도구 호출은 `ToolRouter`를 거칩니다:** 등록 여부 확인 → Pydantic 인자 검증 → 권한 단계 → (위험하면) 사용자 승인 → 실행 → 이력 기록.

@@ -117,3 +117,13 @@ def test_assistant_logs_turn_time_without_text(tmp_path, caplog):
     assert uc.TURN.search(text), text
     assert "XYZZY" not in text and "FROTZ" not in text
     db.close()
+
+
+def test_slow5_never_exceeds_max():
+    """12-16 실측: 5턴에서 '느린 5%' 21.4초 > 최대 17.5초 (exclusive 분위수) → 표본 범위 안으로."""
+    import re
+    import statistics
+    secs = [4.0, 8.0, 10.2, 12.0, 17.5]
+    assert statistics.quantiles(secs, n=20, method="inclusive")[-1] <= max(secs)
+    src = open(uc.__file__, encoding="utf-8").read()
+    assert re.search(r'quantiles\(secs, n=20, method="inclusive"\)', src)

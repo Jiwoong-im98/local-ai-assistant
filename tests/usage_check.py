@@ -155,7 +155,8 @@ def build_report(data: Path, since: str = "", alive: bool = False, save: bool = 
     if lg.turns:
         secs = [t[3] for t in lg.turns]
         out.append(f"- {len(secs)}턴 ({_tally(t[1] for t in lg.turns)}), 결과: {_tally(t[2] for t in lg.turns)}")
-        slow5 = statistics.quantiles(secs, n=20)[-1] if len(secs) >= 2 else secs[0]
+        # inclusive: 표본 범위 안에서만 (기본 exclusive는 턴이 적으면 최대보다 큰 값을 냄, 12-16 5턴에서 21.4초 > 최대 17.5초)
+        slow5 = statistics.quantiles(secs, n=20, method="inclusive")[-1] if len(secs) >= 2 else secs[0]
         out.append(f"- 걸린 시간: 가운데 {_s(statistics.median(secs))}, 느린 5% {_s(slow5)}, 최대 {_s(max(secs))}")
         slow = [t for t in lg.turns if t[3] >= SLOW_TURN_S]
         if slow:

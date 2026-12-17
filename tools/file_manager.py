@@ -7,7 +7,9 @@
 """
 from __future__ import annotations
 
+import difflib
 import os
+import re
 import shutil
 import time
 from pathlib import Path
@@ -59,6 +61,66 @@ def search(allow: Allowlist, root_alias: str, query: str, limit: int) -> tuple[l
     return found, truncated
 
 
+# 12-17 실사용: '고라_복사텍스트.txt'(실제는 '고라_복사테스트.txt')처럼 한 글자만 틀려도 못 찾았다.
+# 이름이 충분히 비슷하고 후보가 하나로 분명할 때만 그 파일로 진행한다. 복사·이동은 승인 창에 실제 이름이 보인다.
+FUZZY_MIN = 0.85       # 이 이상 비슷해야 자동으로 고른다 (13글자 중 1글자 차이 ≈ 0.92)
+FUZZY_GAP = 0.05       # 2등과 이만큼 차이가 나야 '분명한' 후보
+_NORM = re.compile(r"[\s_\-.()\[\]]+")
+
+
+def _norm(name: str) -> str:
+    return _NORM.sub("", name.lower())
+
+
+def name_score(query: str, name: str) -> float:
+    """query와 파일 이름이 얼마나 비슷한지 (0~1). 확장자를 안 말했으면 이름 부분끼리 비교한다."""
+    q, p = _norm(query), Path(name)
+    q_ext = Path(query.strip()).suffix.lower()
+    if len(_norm(Path(query.strip()).stem if q_ext else query)) < 4:   # 이름이 너무 짧으면 비슷한 게 많아 고르지 않는다
+        return 0.0
+    if q_ext and p.suffix.lower() != q_ext:         # 확장자를 말했으면 같아야 한다
+        return 0.0
+    target = _norm(name if q_ext else p.stem)
+    return difflib.SequenceMatcher(None, q, target).ratio()
+
+
+def pick_similar(query: str, paths: list[Path]) -> tuple[Path | None, list[Path]]:
+    """(확실한 후보 하나 또는 None, 점수순 비슷한 후보들)."""
+    scored = sorted(((name_score(query, p.name), p) for p in paths), key=lambda t: -t[0])
+    close = [p for sc, p in scored if sc >= FUZZY_MIN - 0.1][:5]
+    if scored and scored[0][0] >= FUZZY_MIN and (len(scored) == 1 or scored[0][0] - scored[1][0] >= FUZZY_GAP):
+        return scored[0][1], close
+    return None, close
+
+
+def list_files(allow: Allowlist, root_alias: str, max_items: int = MAX_SCAN) -> list[Path]:
+    """비슷한 이름 찾기용: 루트 아래 파일 목록 (search와 같은 제한)."""
+    root = allow.root_by_alias(root_alias)
+    if root is None:
+        return []
+    out: list[Path] = []
+    deadline = time.monotonic() + SEARCH_TIME_S
+    stack = [(root, 0)]
+    while stack and len(out) < max_items and time.monotonic() < deadline:
+        folder, depth = stack.pop()
+        try:
+            with os.scandir(folder) as it:
+                for e in it:
+                    if e.name.startswith((".", "$")):
+                        continue
+                    try:
+                        if e.is_dir(follow_symlinks=False) and not e.is_symlink():
+                            if depth < MAX_DEPTH:
+                                stack.append((Path(e.path), depth + 1))
+                        elif e.is_file(follow_symlinks=False):
+                            out.append(Path(e.path))
+                    except OSError:
+                        continue
+        except OSError:
+            continue
+    return out
+
+
 def make_specs(allow: Allowlist, content_hint: bool = False) -> list[ToolSpec]:
     """content_hint: 내 문서 검색(search_documents)이 있으면, 이름으로 못 찾았을 때 그쪽을 알려 준다."""
     roots = tuple(allow.root_names())
@@ -83,6 +145,15 @@ def make_specs(allow: Allowlist, content_hint: bool = False) -> list[ToolSpec]:
         found, truncated = search(allow, a.root, a.query, a.limit)
         where = ROOT_KO.get(a.root, a.root)
         if not found:
+            best, close = pick_similar(a.query, list_files(allow, a.root))
+            if best is not None:
+                shown = allow.display(best)
+                return ToolResult(True, True, f"{where}에 '{a.query}'은(는) 없고, 이름이 가장 비슷한 파일을 찾았어요: {shown}",
+                                  {"count": 1, "results": [shown], "similar_to": a.query})
+            if close:
+                names = ", ".join(allow.display(p) for p in close)
+                return ToolResult(True, True, f"{where}에 '{a.query}'은(는) 없어요. 이름이 비슷한 파일이 여러 개예요: {names}. "
+                                  "어느 파일인지 사용자에게 물어보세요.", {"count": 0, "results": [], "similar": names})
             hint = (" 파일 이름만 찾았어요. 주제·내용으로 찾으려면 search_documents를 쓰세요." if content_hint else "")
             return ToolResult(True, True, f"{where}에서 '{a.query}'이(가) 들어간 파일을 찾지 못했어요.{hint}",
                               {"count": 0, "results": []})
@@ -94,6 +165,14 @@ def make_specs(allow: Allowlist, content_hint: bool = False) -> list[ToolSpec]:
     def _plan(a) -> tuple[Path, Path]:
         src = allow.resolve(a.source, a.root)
         dst = allow.resolve(a.destination, a.root)
+        if not src.exists() and src.parent.is_dir():          # 이름이 조금 틀렸으면 같은 폴더의 가장 비슷한 파일로
+            try:
+                siblings = [p for p in src.parent.iterdir() if p.is_file()][:MAX_SCAN]
+            except OSError:
+                siblings = []
+            best, _ = pick_similar(src.name, siblings)
+            if best is not None:
+                src = allow.resolve(str(best))              # 다시 허용 범위 검증
         if not src.exists():
             raise PathNotAllowedError(f"원본 '{allow.display(src)}'이(가) 없어요.")
         if not src.is_file():
@@ -137,7 +216,9 @@ def make_specs(allow: Allowlist, content_hint: bool = False) -> list[ToolSpec]:
         ok = dst.is_file() and dst.stat().st_size == size and (not move or not src.exists())
         if not ok:
             return ToolResult(False, True, f"{verb}했지만 결과를 확인하지 못했어요.")
-        return ToolResult(True, True, f"{allow.display(src)}을(를) {allow.display(dst)}(으)로 {verb}했어요.",
+        asked = Path(a.source.replace("\\", "/")).name
+        note = f" ('{asked}'은(는) 없어서 이름이 가장 비슷한 파일로 했어요.)" if asked and asked != src.name else ""
+        return ToolResult(True, True, f"{allow.display(src)}을(를) {allow.display(dst)}(으)로 {verb}했어요.{note}",
                           {"source": allow.display(src), "destination": allow.display(dst)})
 
     return [

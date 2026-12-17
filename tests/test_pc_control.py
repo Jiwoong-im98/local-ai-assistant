@@ -377,6 +377,37 @@ def test_copy_and_move_verified(env):
     assert out.outcome is Outcome.SUCCESS and (docs / "old.txt").exists() and not (down / "sub" / "Report-old.txt").exists()
 
 
+def test_slightly_wrong_name_picks_the_similar_file(env):
+    # 12-17 실사용: '고라_복사텍스트.txt'라고 했는데 실제 파일은 '고라_복사테스트.txt'라 못 찾았다
+    allow, docs, down = env
+    (down / "고라_복사테스트.txt").write_text("dummy", encoding="utf-8")
+    asked = []
+    router, _ = make_router(allow, approver=lambda r: asked.append(r.summary) or True)
+    out = router.execute("search_files", {"query": "고라_복사텍스트.txt", "root": "downloads"})
+    assert out.outcome is Outcome.SUCCESS and out.data["results"] == ["다운로드\\고라_복사테스트.txt"]
+    out = router.execute("copy_file", {"source": "고라_복사텍스트.txt", "destination": str(docs), "root": "downloads"})
+    assert out.outcome is Outcome.SUCCESS and (docs / "고라_복사테스트.txt").read_text(encoding="utf-8") == "dummy"
+    assert asked == ["다운로드\\고라_복사테스트.txt → 문서\\고라_복사테스트.txt 복사"]   # 승인 창에는 실제 이름
+    assert "이름이 가장 비슷한 파일" in out.message
+
+
+def test_similar_name_not_guessed_when_unclear(env):
+    from tools.file_manager import name_score, pick_similar
+    allow, docs, down = env
+    for n in ["보고서_1월.txt", "보고서_2월.txt"]:
+        (down / n).write_text("x", encoding="utf-8")
+    router, _ = make_router(allow, approver=lambda r: True)
+    out = router.execute("search_files", {"query": "보고서_3월.txt", "root": "downloads"})
+    assert out.data["count"] == 0 and "여러 개" in out.message                 # 둘 중 무엇인지 모르면 고르지 않음
+    out = router.execute("copy_file", {"source": "보고서_3월.txt", "destination": str(docs), "root": "downloads"})
+    assert out.outcome is Outcome.FAILED and not list(docs.iterdir())
+    assert name_score("a.txt", "b.txt") == 0.0                                 # 너무 짧은 이름은 추측 안 함
+    assert name_score("report_2026.pdf", "report_2026.txt") == 0.0             # 확장자가 다르면 다른 파일
+    assert pick_similar("완전히다른이름", [down / "report_2026.txt"])[0] is None
+    out = router.execute("copy_file", {"source": "setap.exe", "destination": str(docs), "root": "downloads"})
+    assert out.outcome is Outcome.FAILED and not (docs / "setup.exe").exists()  # 비슷해도 실행 파일은 거부
+
+
 def test_copy_refuses_overwrite(env):
     allow, docs, down = env
     (docs / "report_2026.txt").write_text("keep", encoding="utf-8")

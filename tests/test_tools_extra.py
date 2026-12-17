@@ -328,6 +328,21 @@ def test_news_search_generic_uses_headlines_and_retries_once():
     assert not empty.ok and "찾지 못했어요" in empty.message
 
 
+def test_news_filler_only_query_gets_top_stories():
+    # 12-17 실사용: '오늘 주요 뉴스 알려줘' → 검색어 '주요'로 검색해 '주요뉴스 모음' 글만 나왔다
+    from tools.intents import news_query
+    from tools.web_info import NewsArgs, is_generic_news, news_search
+    assert news_query("오늘 주요 뉴스 알려줘") == "주요 뉴스"
+    assert news_query("경제 주요 뉴스 알려줘") == "경제"
+    for q in ["주요", "오늘 주요 뉴스", "주요 기사", "오늘의 핫한 이슈"]:
+        assert is_generic_news(q), q
+    for q in ["경제", "반도체 수출", "주요 경제 뉴스"]:
+        assert not is_generic_news(q), q
+    urls = []
+    news_search(NewsArgs(query="주요"), get=lambda u: urls.append(u) or NEWS_RSS)
+    assert urls[0].startswith("https://news.google.com/rss?")
+
+
 def test_news_search_is_read_only_level_and_in_web_group():
     from agent.tool_selector import select_tools
     from security.policy import TOOL_LEVEL, PermissionLevel

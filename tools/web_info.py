@@ -91,6 +91,14 @@ class NewsArgs(ToolArgs):
 
 
 GENERIC_NEWS = {"", "뉴스", "주요 뉴스", "최신 뉴스", "오늘 뉴스", "주요뉴스", "헤드라인", "속보"}
+# 12-17 실사용: '오늘 주요 뉴스' → 검색어 '주요'로 검색해 '주요뉴스 모음' 글만 나옴. 이런 낱말만 남으면 주요 기사 목록으로
+_NEWS_FILLER = re.compile(r"오늘(?:의)?|지금|현재|최신|최근|요즘|주요(?:한)?|핫한|많이\s*본|중요한|"
+                          r"뉴스|기사|헤드라인|속보|소식|이슈|들|[?？.!,\s]")
+
+
+def is_generic_news(query: str) -> bool:
+    q = (query or "").strip()
+    return q in GENERIC_NEWS or not _NEWS_FILLER.sub("", q)
 
 
 def parse_news_rss(xml_text: str, limit: int = 5) -> list[dict]:
@@ -133,7 +141,7 @@ def set_turn_text(text: str) -> None:
 
 def news_search(a: NewsArgs, get: Callable[[str], str] = http_get) -> ToolResult:
     region = {"hl": "ko", "gl": "KR", "ceid": "KR:ko"}
-    if a.query.strip() in GENERIC_NEWS:          # '최신 뉴스' → 검색 대신 오늘 주요 기사 (검색하면 '주요뉴스 모음' 글만 나옴)
+    if is_generic_news(a.query):                 # '최신 뉴스' → 검색 대신 오늘 주요 기사 (검색하면 '주요뉴스 모음' 글만 나옴)
         url = "https://news.google.com/rss?" + urllib.parse.urlencode(region)
     else:
         url = "https://news.google.com/rss/search?" + urllib.parse.urlencode({"q": a.query + " when:7d", **region})
